@@ -29,7 +29,10 @@ class Handler(BaseHTTPRequestHandler):
         elif parts.path == '/usage' and self.headers.get('X-Token-Lens') == '1':
             selected = parse_qs(parts.query).get('chat',[''])[0]
             with LOCK:
-                content = json.dumps(METER.snapshot(selected)).encode('utf-8')
+                source = parse_qs(parts.query).get('source',['auto'])[0]
+                if source not in ('auto','local','cc'):
+                    return self.send_error(400)
+                content = json.dumps(METER.snapshot(selected,source)).encode('utf-8')
             mime = 'application/json'
         else:
             return self.send_error(404)

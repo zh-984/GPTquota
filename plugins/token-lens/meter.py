@@ -6,6 +6,7 @@ import json
 import os
 import re
 from hashlib import sha256
+from decimal import Decimal
 
 TZ = timezone(timedelta(hours=8))
 ROOT = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'sessions'
@@ -38,7 +39,7 @@ def metadata(line):
     if kind == 'session_meta':
         return ('meta', data.get('thread_source') in ('guardian_review', 'subagent') or
                 isinstance(data.get('source'), dict) and 'subagent' in data['source'],
-                Path(data.get('cwd') or '').name[:36])
+                Path(data.get('cwd') or '').name[:36], data.get('parent_thread_id'))
     stamp = datetime.fromisoformat(obj['timestamp'].replace('Z', '+00:00')).astimezone(TZ)
     if kind == 'turn_context':
         model = str(data.get('model') or 'unknown').removeprefix('api/')
@@ -58,6 +59,7 @@ class Rollout:
         self.records = []
         self.project = ''
         self.hidden = False
+        self.parent = None
 
     def update(self, path):
         stat = path.stat()
@@ -68,7 +70,7 @@ class Rollout:
             self.offset = 0
         with path.open('rb') as stream:
             stream.seek(self.offset)
-            while not self.hidden:
+            while True:
                 line = stream.readline()
                 if not line.endswith(b'\n'):
                     break  # Retry the last partial write on the next refresh.
@@ -78,7 +80,7 @@ class Rollout:
                 except (KeyError, ValueError, TypeError, AttributeError, RecursionError, OverflowError):
                     continue
                 if row and row[0] == 'meta':
-                    _, self.hidden, self.project = row
+                    _, self.hidden, self.project, self.parent = row
                 elif row:
                     self.records.append(row)
         self.size, self.mtime = stat.st_size, stat.st_mtime_ns
@@ -113,17 +115,16 @@ def amounts(model, usage):
     rates = RATES.get(model)
     if not rates or inp+out != total or cache+write > inp or (write and rates[2] is None):
         return buckets, None
-    if inp > 272_000:
-        if not model.startswith('gpt-6'):
-            return buckets, None
-        rates = tuple(r * mult for r, mult in zip(rates, (2, 2, 2, 1.5)))
-    return buckets, [n * (r or 0) / 1e6 for n, r in zip(buckets, rates)]
+    # Use the listed standard rates, like CC Switch's default price table.
+    # A provider's long-context surcharge cannot be inferred from a model alias.
+    return buckets, [Decimal(n) * Decimal(str(r or 0)) / 1000000 for n, r in zip(buckets, rates)]
 
 
 def summary(rows):
+    rows = list(rows)
     parts = [0] * 4
-    costs = [0.] * 4
-    models = defaultdict(lambda: [0, 0., 0])
+    costs = [Decimal(0)] * 4
+    models = defaultdict(lambda: [0, Decimal(0), 0])
     skipped = count = 0
     for stamp, turn, model, usage in rows:
         units, usd = amounts(model, usage)
@@ -136,7 +137,9 @@ def summary(rows):
         else:
             models[model][1] += sum(usd)
             costs = [a+b for a,b in zip(costs, usd)]
-    return dict(tokens=count, parts=parts, costs=costs, usd=sum(costs), unknown=skipped, models=dict(models))
+    return dict(tokens=count, parts=parts, costs=list(map(float,costs)), usd=float(sum(costs)),
+                unknown=skipped, models={k:[v[0],float(v[1]),v[2]] for k,v in models.items()},
+                source='local', requests=sum(1 for r in rows if r[0]))
 
 
 class Meter:
@@ -147,7 +150,7 @@ class Meter:
     def snapshot(self, selected=''):
         now = datetime.now(TZ)
         today = now.date()
-        groups, names, seen = defaultdict(list), {}, set()
+        groups, names, seen, parents, helpers = defaultdict(list), {}, set(), {}, set()
         skipped = 0
         for path in self.root.rglob('rollout-*.jsonl'):
             match = ID.match(path.name)
@@ -163,21 +166,35 @@ class Meter:
             except (OSError, RuntimeError):
                 skipped += 1
                 continue
-            if not part.hidden:
-                key = sha256(match[1].encode()).hexdigest()[:16]
-                groups[key].extend(part.records)
-                names[key] = part.project or '本地聊天'
+            key = sha256(match[1].encode()).hexdigest()[:16]
+            groups[key].extend(part.records)
+            names[key] = part.project or '本地聊天'
+            if part.hidden:
+                helpers.add(key)
+                if isinstance(part.parent, str):
+                    parents[key] = sha256(part.parent.encode()).hexdigest()[:16]
         self.files = {path: obj for path, obj in self.files.items() if path in seen}
         by_chat = {key: list(calls(rows)) for key, rows in groups.items()}
-        recent = sorted((k for k in by_chat if by_chat[k]), key=lambda k: by_chat[k][-1][0], reverse=True)
+        recent = sorted((k for k in by_chat if k not in helpers and any(r[0] for r in by_chat[k])),
+                        key=lambda k: max(r[0] for r in by_chat[k] if r[0]), reverse=True)
         options = [dict(id=k, name=names[k], seen=by_chat[k][-1][0].strftime('%m/%d %H:%M')) for k in recent]
         chosen = selected if selected in recent else next(iter(recent), '')
-        rows = by_chat.get(chosen, [])
-        turn = rows[-1][1] if rows else 0
+        own = by_chat.get(chosen, [])
+        starts = [s for kind,s,_ in groups.get(chosen,[]) if kind == 'turn']
+        start = max(starts) if starts else None
+        rows = list(own)
+        for key in helpers:
+            root, visited = key, set()
+            while root in parents and root not in visited:
+                visited.add(root)
+                root = parents[root]
+            if root == chosen:
+                rows.extend(by_chat.get(key,[]))
         dated = [r for items in by_chat.values() for r in items if r[0] and r[0].date() <= today]
         periods = {'today': today, 'week': today - timedelta(days=6), 'month': today.replace(day=1)}
         views = {k: summary(r for r in dated if r[0].date() >= start) for k, start in periods.items()}
-        views.update(chat=summary(rows), turn=summary(r for r in rows if r[1] == turn))
+        views.update(chat=summary(rows), turn=summary([r for r in rows if r[0] and start and r[0]>=start]))
         return dict(chats=options, selected=chosen, views=views, skipped=skipped,
                     at=now.strftime('%H:%M:%S'), rates=RATES,
-                    last=rows[-1][0].strftime('%m/%d %H:%M:%S') if rows else '')
+                    turnStart=int(start.timestamp()) if start else None,
+                    last=max(r[0] for r in rows if r[0]).strftime('%m/%d %H:%M:%S') if any(r[0] for r in rows) else '')

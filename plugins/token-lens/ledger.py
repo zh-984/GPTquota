@@ -47,8 +47,6 @@ def aggregate(rows):
         if not cost:
             missing += count
             entry[2] += count
-    if not requests:
-        return None
     for entry in models.values():
         entry[1] = float(entry[1])
     return dict(tokens=sum(parts), parts=parts, costs=list(map(float,costs)), usd=float(total),
@@ -74,9 +72,9 @@ def apply_ledger(db, snapshot, today):
         def matches(row):
             thread = (row['session_id'] or '').removeprefix('codex_')
             return sha256(thread.encode()).hexdigest()[:16] == snapshot['selected']
-        chat = aggregate(r for r in rows if matches(r))
-        if chat:
-            views['chat'] = chat
+        views['chat'] = aggregate(r for r in rows if matches(r))
+        start = snapshot.get('turnStart')
+        views['turn'] = aggregate(r for r in rows if matches(r) and start is not None and r['created_at']>=start)
 
 
 class Dashboard:
@@ -86,8 +84,16 @@ class Dashboard:
         self.online = online
         self.cache = QuotaCache()
 
-    def snapshot(self, selected=''):
+    def snapshot(self, selected='', source='auto'):
+        if source not in ('local', 'cc', 'auto'):
+            raise ValueError('Unknown billing source')
         result = self.meter.snapshot(selected)
+        if source == 'local' and not self.online:
+            result.update(billingSource='local', ccAvailable=False, quota={'state':'offline'})
+            return result
+        use_cc = source == 'cc' or source == 'auto' and self.db_path.is_file()
+        if use_cc:
+            result['views'] = {k: aggregate([]) for k in result['views']}
         key = None
         try:
             with closing(sqlite3.connect(self.db_path.as_uri()+'?mode=ro', uri=True, timeout=.3)) as db:
@@ -99,8 +105,11 @@ class Dashboard:
                         key = current_key(db)
                     except (ValueError, TypeError, AttributeError, sqlite3.Error):
                         pass
-                apply_ledger(db, result, datetime.now(TZ).date())
+                if use_cc:
+                    apply_ledger(db, result, datetime.now(TZ).date())
         except (sqlite3.Error, ValueError, TypeError, InvalidOperation, OverflowError):
             result['ledgerUnavailable'] = True
+        result['billingSource'] = 'cc' if use_cc else 'local'
+        result['ccAvailable'] = self.db_path.is_file() and not result.get('ledgerUnavailable')
         result['quota'] = self.cache.get(key) if self.online else {'state':'offline'}
         return result

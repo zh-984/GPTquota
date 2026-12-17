@@ -88,7 +88,7 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(views['today']['usd'], 1.84)
         self.assertEqual(views['chat']['usd'], 1.84)
         self.assertEqual(views['month']['usd'], 2.76)
-        self.assertIsNone(aggregate([]))
+        self.assertEqual(aggregate([])['tokens'], 0)
 
 
 if __name__ == '__main__':

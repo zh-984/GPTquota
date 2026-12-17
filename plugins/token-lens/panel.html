@@ -24,11 +24,13 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 #balanceStatus{font-size:12px;color:var(--muted)}
 #usageInfo>div{margin-top:4px;padding-left:14px}#charged:empty{display:none}
 #quota h2{font-size:14px}
+#quota h2{display:flex;align-items:center;gap:5px;min-width:0}
+#billing{width:90px;height:21px;border:0;border-radius:0;padding:0 1px;background:transparent;font-size:12px;font-weight:400;color:var(--muted)}
 </style></head>
 <body><main>
 <header><h1><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>Token Lens</h1><span id="sync" role="status">正在读取</span><button id="refresh" title="刷新用量" aria-label="刷新用量"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button></header>
 <section id="quota" aria-label="当前 API Key 额度">
-<div class="flex"><h2>API 额度 · TrueSOTA</h2><span id="balanceStatus">正在读取</span></div>
+<div class="flex"><h2>TrueSOTA<select id="billing" aria-label="费用数据来源" title="选择本地记录或 CC Switch"><option value="local">本地记录</option><option value="cc">CC Switch</option></select></h2><span id="balanceStatus">正在读取</span></div>
 <div id="balanceInfo" hidden>
 <div class="flex" id="balanceRow"><span>剩余 <strong id="left"></strong></span><span id="leftTokens"></span></div>
 <progress id="usedBar" max="100" value="0" aria-label="已用比例"></progress>
@@ -56,6 +58,8 @@ const $ = id => document.getElementById(id), text = (id,s) => {$(id).textContent
 const fmt=n=>n.toLocaleString('en-US'), usd=n=>'$'+n.toFixed(n>0&&n<.01?4:2);
 const colors=['var(--mint)','var(--blue)','var(--rose)','var(--warm)'];
 let view='today', data=null, choice='', optionsKey='', busy=false, again=false;
+let billing='auto';
+try{const saved=localStorage.getItem('token-lens-source');if(['local','cc'].includes(saved))billing=saved}catch{}
 function renderBalance(q){
  $('balanceInfo').hidden=!['ready','stale'].includes(q.state);
  $('quotaNotes').hidden=$('balanceInfo').hidden;
@@ -78,6 +82,7 @@ function render(){
  $('scope').hidden=single; $('chats').hidden=!single;
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(view===b.dataset.key)));
  if(!data)return;
+ $('billing').value=data.billingSource||'local';
  renderBalance(data.quota||{state:'offline'});
  const key=JSON.stringify(data.chats);
  if(key!==optionsKey){
@@ -88,13 +93,13 @@ function render(){
  $('chats').value=data.selected;
  const r=data.views[view], some=r.unknown>0;
  const cc=r.source==='cc';
- text('scope',cc?'本机 Codex · 北京时间':'本机主聊天 · 北京时间');
- text('source',cc?`CC Switch · ${fmt(r.requests)} 笔用量记录`:'Codex 日志 · 本地估算');
- text('note',cc?'CC Switch 记录包含辅助请求，统计范围可能与当前 Key 不同。':'按本机主聊天模型费率估算，非实际扣款。');
- text('explain',cc?'按 CC Switch 的 Codex 逐笔费用汇总，不再叠加缓存或长上下文系数。历史数据以本机保留的请求明细为准。':'下列为每百万 Token 的美元单价。缓存读写从输入中拆出，推理包含在输出中。');
+ text('scope','本机 Codex · 北京时间');
+ text('source',cc?`CC Switch · ${fmt(r.requests)} 笔用量记录`:`本地记录 · ${fmt(r.requests||0)} 笔可用日志`);
+ text('note',cc?'依据 CC Switch 记录，统计范围可能与当前 Key 不同。':'包含可归属的辅助日志；费用按标准单价估算，实际扣费以服务商为准。');
+ text('explain',cc?'按 CC Switch 的 Codex 逐笔费用汇总，不再叠加缓存或长上下文系数。历史数据以本机保留的请求明细为准。':'本地日志续接去重，按每次调用的模型、缓存和输出计费；下列是每百万 Token 的标准美元单价。日志未记录的请求、服务商倍率和折扣可能产生差额，未知模型不猜价。');
  text('total',fmt(r.tokens));text('dlabel',some?'已计价部分 · USD':cc?'记录费用 · USD':'估算费用 · USD');
  text('dollars',some && r.unknown===r.tokens?'未计价':usd(r.usd));
- text('warning',[some?`${fmt(r.unknown)} 个 Token 缺少模型或费率，已排除。`:'',data.skipped?`${data.skipped} 份本地记录暂时无法读取。`:'',!r.tokens?'所选范围暂无用量记录。':''].filter(Boolean).join(' '));
+ text('warning',[cc&&!data.ccAvailable?'CC Switch 不可用，请切换至本地记录。':'',some?`${fmt(r.unknown)} 个 Token 缺少模型或费率，已排除。`:'',data.skipped?`${data.skipped} 份本地记录暂时无法读取。`:'',!r.tokens?'所选范围暂无用量记录。':''].filter(Boolean).join(' '));
  text('stamp',single && data.last?`最近记录 ${data.last} · `:'');
  const [input,cached,write]=r.parts;
  text('hit',input+cached+write?'缓存命中 '+(100*cached/(input+cached+write)).toFixed(1)+'%':'');
@@ -112,6 +117,7 @@ function render(){
  });
 }
 function received(d){
+ if(billing!=='auto'&&d?.billingSource!==billing)return;
  if(!d?.views || (choice && d.selected!==choice && d.chats.some(c=>c.id===choice)))return;
  data=d;text('error','');text('sync',d.at);$('sync').className='live';render();
 }
@@ -131,16 +137,17 @@ window.addEventListener('message',e=>{
 async function refresh(){
  if(busy){again=true;return}busy=true;$('refresh').disabled=true;
  try{
-  if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
+  if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+billing,{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
   else if(!ready){
-   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.1.2'},appCapabilities:{},protocolVersion:'2026-01-26'});
+   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.1.3'},appCapabilities:{},protocolVersion:'2026-01-26'});
    send({method:'ui/notifications/initialized'});ready=true;again=true;
-  }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
+  }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:billing}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
  }catch{ $('sync').className='';text('sync','未连接');text('error','暂时无法连接本地用量服务，正在重试。') }
  finally{busy=false;$('refresh').disabled=false;if(again){again=false;refresh()}}
 }
 $('refresh').onclick=refresh;
 $('chats').onchange=e=>{choice=e.target.value;refresh()};
+$('billing').onchange=e=>{billing=e.target.value;try{localStorage.setItem('token-lens-source',billing)}catch{}refresh()};
 for(const btn of document.querySelectorAll('nav button'))btn.onclick=()=>{view=btn.dataset.key;render()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 const timer=setInterval(()=>{if(!document.hidden&&!busy)refresh()},5000);refresh();
