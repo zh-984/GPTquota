@@ -12,7 +12,7 @@ MIME = 'text/html;profile=mcp-app'
 PANEL = (HERE / 'panel.html').read_text(encoding='utf-8')
 METER = Dashboard(online='--truesota' in sys.argv[1:])
 RESOURCE = {'uri': URI, 'name': 'Token Lens', 'mimeType': MIME}
-INFO = {'name': 'token-lens', 'version': '1.2.1', 'title': 'Token Lens'}
+INFO = {'name': 'token-lens', 'version': '1.3.0', 'title': 'Token Lens'}
 OPTIONS = {'type': 'object', 'properties': {'chat': {'type': 'string', 'maxLength': 16},
            'source': {'type':'string','enum':['auto','local','cc']},
            'force': {'type': 'boolean'}}, 'additionalProperties': False}

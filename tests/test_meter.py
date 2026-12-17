@@ -78,7 +78,16 @@ class LocalMeterTests(unittest.TestCase):
                 snap=dashboard.snapshot(source='cc')
             self.assertEqual(snap['billingSource'],'cc')
             self.assertFalse(snap['ccAvailable'])
+            self.assertFalse(snap['ccInstalled'])
             self.assertEqual(snap['views']['today']['tokens'],0)
+
+    def test_explicit_cc_missing_reports_no_cc_quota_reason(self):
+        with TemporaryDirectory() as folder:
+            dashboard = Dashboard(Path(folder) / 'missing.db', online=True)
+            dashboard.meter = Meter(Path(folder))
+            snap = dashboard.snapshot(source='cc')
+            self.assertFalse(snap['ccInstalled'])
+            self.assertEqual(snap['quota'], {'state': 'unavailable', 'reason': 'no_cc'})
 
     def test_local_mode_and_auto_without_cc_read_native_quota_without_opening_db(self):
         with TemporaryDirectory() as folder:
@@ -94,7 +103,7 @@ class LocalMeterTests(unittest.TestCase):
             (root / 'auth.json').write_text('{"OPENAI_API_KEY":"native-key"}', encoding='utf-8')
             existing_db = root / 'existing.db'
             existing_db.write_bytes(b'')
-            quota_sample = dict(limit=100.0, used=20.0, remaining=80.0, percent=20.0, at='01:00:00')
+            quota_sample = dict(limit=100.0, used=20.0, remaining=80.0, percent=20.0, at='01:00:00', provider='TrueSOTA', unit='USD')
             with patch.dict('os.environ', {'CODEX_HOME': str(root)}), \
                  patch('quota.fetch', return_value=quota_sample) as mocked_fetch, \
                  patch('ledger.sqlite3.connect', side_effect=AssertionError('database opened')):
@@ -104,7 +113,7 @@ class LocalMeterTests(unittest.TestCase):
                 self.assertEqual(snap['billingSource'], 'local')
                 self.assertEqual(snap['quota']['state'], 'ready')
                 self.assertEqual(snap['quota']['remaining'], 80.0)
-                mocked_fetch.assert_called_once_with('native-key')
+                self.assertEqual(mocked_fetch.call_args[0][0]['key'], 'native-key')
 
                 auto_dash = Dashboard(root / 'missing.db', online=True)
                 auto_dash.meter = Meter(sessions)
@@ -150,7 +159,7 @@ class LocalMeterTests(unittest.TestCase):
                 self.assertEqual(snap['views']['today']['tokens'], 1100)
                 self.assertEqual(snap['views']['today']['source'], 'local')
                 self.assertEqual(snap['quota']['remaining'], 40.0)
-                mocked_fetch.assert_called_once_with('cc-proxy-key')
+                self.assertEqual(mocked_fetch.call_args[0][0]['key'], 'cc-proxy-key')
 
     def test_cc_mode_reads_db_provider_and_ignores_native_config(self):
         from contextlib import closing
@@ -187,13 +196,13 @@ class LocalMeterTests(unittest.TestCase):
                 self.assertTrue(snap_cc['ccAvailable'])
                 self.assertEqual(snap_cc['views']['today']['tokens'], 1100)
                 self.assertEqual(snap_cc['quota']['remaining'], 40.0)
-                mocked_fetch.assert_called_once_with('cc-key')
+                self.assertEqual(mocked_fetch.call_args[0][0]['key'], 'cc-key')
 
                 mocked_fetch.reset_mock()
                 with patch('ledger.sqlite3.connect', side_effect=AssertionError('database opened')):
                     snap_local = dash.snapshot(source='local', force=True)
                 self.assertEqual(snap_local['billingSource'], 'local')
-                mocked_fetch.assert_called_once_with('native-key')
+                self.assertEqual(mocked_fetch.call_args[0][0]['key'], 'native-key')
 
 
 if __name__=='__main__':

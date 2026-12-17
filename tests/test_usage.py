@@ -11,7 +11,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins' / 'token-
 import lens
 from ledger import aggregate, apply_ledger
 from meter import TZ
-from quota import balance, current_key, local_info, local_key, QuotaCache
+from quota import (
+    AuthError, api88_balance, balance, current_key, current_target, deepseek_balance,
+    detect_target, local_info, local_key, mimo_balance, novita_balance, openrouter_balance,
+    QuotaCache, siliconflow_balance, stepfun_balance, sub2api_balance, trusted_hosts,
+)
 
 
 def sample():
@@ -150,11 +154,66 @@ class QuotaTests(unittest.TestCase):
             self.assertIsNone(cache._data)
 
     def test_mcp_dispatch_passes_source_and_force(self):
-        self.assertEqual(lens.INFO['version'], '1.2.1')
+        self.assertEqual(lens.INFO['version'], '1.3.0')
         with patch.object(lens.METER, 'snapshot', return_value={'ok': True}) as mocked_snap:
             res = lens.dispatch('tools/call', {'name': 'usage_refresh', 'arguments': {'chat': 'abc', 'source': 'local', 'force': True}})
         self.assertEqual(res['structuredContent'], {'ok': True})
         mocked_snap.assert_called_once_with('abc', 'local', True)
+
+    def test_multi_provider_detection_allowlist_and_parsers(self):
+        from tempfile import TemporaryDirectory
+        self.assertEqual(detect_target('https://api.deepseek.com/v1', 'k')[0]['kind'], 'deepseek')
+        self.assertEqual(detect_target('https://openrouter.ai/api/v1', 'k')[0]['kind'], 'openrouter')
+        self.assertEqual(detect_target('https://api.siliconflow.cn/v1', 'k')[0]['kind'], 'siliconflow_cn')
+        self.assertEqual(detect_target('https://api.stepfun.ai/v1', 'k')[0]['kind'], 'stepfun')
+        self.assertEqual(detect_target('https://api.novita.ai/v3/openai', 'k')[0]['kind'], 'novita')
+        self.assertEqual(detect_target('https://api.xiaomimimo.com/v1', 'k')[0]['kind'], 'mimo')
+        self.assertEqual(detect_target('https://www.88api.net/v1', 'k')[0]['kind'], '88api')
+        self.assertEqual(detect_target('https://api.openai.com/v1', 'k'), (None, 'unsupported'))
+        self.assertEqual(detect_target('https://relay.example.com/v1', 'k', trusted=[]), (None, 'untrusted'))
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'token-lens-hosts.txt').write_text(
+                '# comment\nhttps://relay.example.com/v1\nhttp://bad.example.com\n192.168.1.1\nlocalhost\n',
+                encoding='utf-8-sig',
+            )
+            with patch.dict('os.environ', {'TOKEN_LENS_TRUSTED_HOSTS': 'sub.other.dev'}):
+                hosts = trusted_hosts(root)
+            self.assertEqual(hosts, [('relay.example.com', None), ('sub.other.dev', None)])
+            t, r = detect_target('https://relay.example.com/api/v1', 'k', label='MyRelay', trusted=hosts)
+            self.assertIsNone(r)
+            self.assertEqual((t['kind'], t['path'], t['provider']), ('sub2api', '/api/v1/usage', 'MyRelay'))
+
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.execute('create table providers (name text, settings_config text, meta text, app_type text, is_current int)')
+        cfg = 'model_provider="r"\n[model_providers.r]\nbase_url="https://sub.custom.org/v1"'
+        settings = json.dumps(dict(config=cfg, auth=dict(OPENAI_API_KEY='sub-key')))
+        meta = json.dumps(dict(usage_script=dict(enabled=True, templateType='sub2api')))
+        db.execute("insert into providers values ('CustomSub', ?, ?, 'codex', 1)", (settings, meta))
+        target, reason = current_target(db)
+        self.assertIsNone(reason)
+        self.assertEqual((target['kind'], target['provider'], target['path']), ('sub2api', 'CustomSub', '/v1/usage'))
+
+        or_res = openrouter_balance({'data': {'total_credits': 20, 'total_usage': 5.5}})
+        self.assertEqual((or_res['remaining'], or_res['limit'], or_res['unit']), (14.5, 20.0, 'USD'))
+        ds_res = deepseek_balance({'balance_infos': [{'currency': 'USD', 'total_balance': '0.00'}, {'currency': 'CNY', 'total_balance': '42.50'}]})
+        self.assertEqual((ds_res['remaining'], ds_res['unit']), (42.5, 'CNY'))
+        self.assertEqual(siliconflow_balance({'data': {'totalBalance': '18.2'}}, 'CNY')['remaining'], 18.2)
+        self.assertEqual(stepfun_balance({'balance': '9.5'})['remaining'], 9.5)
+        self.assertEqual(novita_balance({'availableBalance': 25000})['remaining'], 2.5)
+        self.assertEqual(mimo_balance({'balance_infos': [{'currency': 'CNY', 'total_available': '12.50', 'frozen_balance': '2.50'}]})['remaining'], 10.0)
+        self.assertEqual(api88_balance({'code': True, 'data': {'user_quota': {'total_available': 1000000}}})['remaining'], 2.0)
+        self.assertEqual(sub2api_balance({'isValid': True, 'remaining': 12.34, 'unit': 'USD'}, 'Relay')['remaining'], 12.34)
+
+    def test_auth_401_sets_auth_reason(self):
+        cache = QuotaCache()
+        with patch('quota.fetch', side_effect=AuthError('401')):
+            res = cache.get({'kind': 'deepseek', 'provider': 'DeepSeek', 'host': 'api.deepseek.com', 'port': None, 'path': '/user/balance', 'key': 'bad'}, force=True)
+        self.assertEqual(res['state'], 'error')
+        self.assertEqual(res['reason'], 'auth')
+        self.assertEqual(res['provider'], 'DeepSeek')
 
 
 class LedgerTests(unittest.TestCase):

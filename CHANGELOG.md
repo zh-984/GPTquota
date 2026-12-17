@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.3.0
+
+- 新增多商家余额适配：除 TrueSOTA 外，支持 OpenRouter、DeepSeek、SiliconFlow（中/国际站）、StepFun、Novita AI、Xiaomi MiMo 与 88API，自动识别人民币（`¥`）与美元（`$`）单位，纯钱包余额自动隐藏额度进度条。
+- 放开 Sub2API 白名单：支持通过 `$CODEX_HOME/token-lens-hosts.txt`、`TOKEN_LENS_TRUSTED_HOSTS` 环境变量或 `.\install.ps1 -TrustedHosts` 添加自定义 Sub2API HTTPS 域名（拒绝非 HTTPS、IP 与回环地址），同时兼容 CC Switch 中已启用的 `sub2api` 模板。
+- 优化缺失 CC Switch 与状态提示：顶部标题随识别到的服务商动态显示（默认 `API 额度`）；无 CC Switch 用户首次打开提示「未检测到 CC Switch，已切至本地记录。」；手动点击「CC Switch」时明确提示「未安装 CC Switch」并说明无法读取账本与额度的原因；区分未加入白名单、不支持、缺 Key 与 401/403 鉴权失败等提示。
+- 保持原有紧凑间距与字号不变，版本号更新至 `1.3.0`，回归测试扩展至 19 项。
+
 ## 1.2.1
 
 - 首次打开未检测到 CC Switch 时自动切换为「本地记录」，并在提示区展示「未检测到 CC Switch，已为您切换至本地记录。」。

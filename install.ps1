@@ -1,4 +1,4 @@
-param([switch]$TrueSota, [switch]$Offline)
+param([switch]$TrueSota, [switch]$Offline, [string]$TrustedHosts)
 $ErrorActionPreference = 'Stop'
 if ($TrueSota -and $Offline) { throw 'Specify either -TrueSota or -Offline, not both.' }
 $python = (Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
@@ -39,6 +39,18 @@ $server = $settings.mcpServers.'token-lens'
 $server.command = $python
 $server.args = @('-I','-B','-X','utf8',(Join-Path $plugin 'lens.py'))
 if (!$Offline) { $server.args += '--truesota' }
+if ($TrustedHosts) {
+    $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
+    New-Item -ItemType Directory -Force -Path $codexHome | Out-Null
+    $hostsFile = Join-Path $codexHome 'token-lens-hosts.txt'
+    $existingHosts = @()
+    if (Test-Path -LiteralPath $hostsFile) {
+        $existingHosts = Get-Content -LiteralPath $hostsFile -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+    }
+    $newHosts = $TrustedHosts -split '[,;\s]+' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+    $merged = @($existingHosts + $newHosts | Select-Object -Unique)
+    [IO.File]::WriteAllText($hostsFile, (($merged -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+}
 [IO.File]::WriteAllText((Join-Path $plugin '.mcp.json'), ($settings | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
 & $codex plugin marketplace add $root --json
 if ($LASTEXITCODE) { throw 'Could not register local marketplace.' }

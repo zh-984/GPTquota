@@ -1,7 +1,7 @@
 {
   "name": "token-lens",
-  "version": "1.2.1",
-  "description": "查看 Codex 用量、CC Switch 费用和可选的 TrueSOTA API 余额。",
+  "version": "1.3.0",
+  "description": "查看 Codex 用量、CC Switch 费用与多服务商 API 余额。",
   "mcpServers": "./.mcp.json",
   "requires_local_executor": true,
   "interface": {

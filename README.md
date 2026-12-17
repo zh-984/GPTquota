@@ -2,7 +2,7 @@
 
 **Token Lens 是一个 Windows 版 Codex 侧栏插件。** 打开面板就能看今天用了多少 Token、花了多少美元，还能按聊天查看用量和各模型的费用明细。查看时不用发送聊天消息。
 
-**没有 CC Switch 也能使用全部核心功能。** 本地模式独立读取 Codex 日志估算 Token 与费用，并直接从 Codex 原生配置文件读取 TrueSOTA 信息查询余额；安装了 CC Switch 后，也可以在同一面板切换到它的请求账本。通过 Codex 原生配置或 CC Switch 使用 TrueSOTA 美元限额 Key 时，均可在顶部查看服务商返回的实时剩余美元、已用比例和预计剩余 Token。**余额查询目前只支持 TrueSOTA，不适用于所有 API Key 或 ChatGPT 订阅。**
+**没有 CC Switch 也能使用全部核心功能。** 本地模式独立读取 Codex 日志估算 Token 与费用，并直接从 Codex 原生配置文件读取服务商地址和 Key 查询额度；安装了 CC Switch 后，也可以在同一面板切换到它的请求账本。顶部额度栏自动适配 **TrueSOTA / Sub2API 白名单站点、OpenRouter、DeepSeek、SiliconFlow（硅基流动）、StepFun（阶跃星辰）、Novita AI、Xiaomi MiMo 与 88API**（美元或人民币余额，支持有总额度的进度条与预计剩余 Token）。**OpenAI 官方 API Key、ChatGPT 订阅或未接入/未加入白名单的中转站不支持凭 Key 查余额。**
 
 ## 界面预览
 
@@ -10,9 +10,9 @@
 | :---: | :---: |
 | <img src="docs/images/local-v1.1.3.png" width="360" alt="本地记录下拉选择，展示 Token 及标准单价估算费用"> | <img src="docs/images/cc-v1.1.3.png" width="360" alt="同一布局切换 CC Switch，展示请求账本记录的费用"> |
 
-截图使用虚构的项目名和账单数据（v1.2.1 沿用该紧凑布局）。**顶部始终显示当前 Key 的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及启用余额查询后的服务商今日扣费和剩余 Token 换算说明。
+截图使用虚构的项目名和账单数据（v1.3.0 沿用该紧凑布局，顶部标题随当前识别到的服务商动态显示）。**顶部始终显示当前 Key 的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及服务商今日扣费和剩余 Token 换算说明。
 
-在 **TrueSOTA 右侧的三角下拉框**选择「本地记录」或「CC Switch」，所有日期页签都使用所选来源，板块间距保持一致。浏览器允许本地存储时会记住选择。第一次打开会优先使用已存在的 CC Switch 数据库，否则自动切到「本地记录」并提示「未检测到 CC Switch，已为您切换至本地记录。」。显式选择 CC Switch 后若数据库不可用，会显示提示和空记录，不悄悄替换为本地数字。两条路线在用量与费用上完全独立：选择「本地记录」时仅读取本地 Codex 日志估算费用，顶部余额优先从本机 Codex 配置（`config.toml` 与 `auth.json` 或环境变量）识别 TrueSOTA；仅当 Codex 配置指向本地回环代理（如 `127.0.0.1`）且存在 `cc-switch.db` 时，才借读代理背后真实的 TrueSOTA Key；选择「CC Switch」时从 `cc-switch.db` 读取账本与服务商 Key。
+在 **顶部服务商名称右侧的下拉框**选择「本地记录」或「CC Switch」，所有日期页签都使用所选来源，板块间距保持一致。浏览器允许本地存储时会记住选择。第一次打开会优先使用已存在的 CC Switch 数据库；**若本机未安装 CC Switch，则自动切到「本地记录」并提示「未检测到 CC Switch，已切至本地记录。」**。未安装 CC Switch 时若手动切到「CC Switch」，顶部状态与提示区会明确告知未安装 CC Switch、无法读取账本与额度并引导切回本地记录。两条路线在用量与费用上完全独立：选择「本地记录」时仅读取本地 Codex 日志估算费用，顶部余额优先从本机 Codex 配置（`config.toml` 与 `auth.json` 或环境变量）识别服务商；仅当 Codex 配置指向本地回环代理（如 `127.0.0.1`）且存在 `cc-switch.db` 时，才借读代理背后真实的当前服务商 Key；选择「CC Switch」时从 `cc-switch.db` 读取账本与服务商 Key。
 
 正式安装包和版本说明见 [GitHub Releases](https://github.com/zh-984/GPTquota/releases) 与 [更新记录](CHANGELOG.md)。下载源码或安装包后解压，再运行安装脚本。
 
@@ -27,10 +27,16 @@ git clone https://github.com/zh-984/GPTquota.git
 cd GPTquota
 ```
 
-**直接运行安装脚本**。默认启用本地用量统计与 TrueSOTA 余额自动识别（仅当当前激活的服务商地址为 `https://true-sota.com` 或其 `/v1` 路径时才会发起查询；使用官方 API、ChatGPT 订阅或其他服务商时不会发送任何外部请求）：
+**直接运行安装脚本**。默认启用本地用量统计与多服务商余额自动识别（仅当当前激活的服务商命中内置余额适配器或本机 Sub2API 白名单域名时才会发起只读余额查询；使用官方 API、ChatGPT 订阅或未加入白名单的中转站时不会发送任何外部请求）：
 
 ```powershell
 .\install.ps1
+```
+
+若要为自定义 Sub2API 协议中转站放开白名单，可在安装时传入 `-TrustedHosts`（也可随时编辑 `$CODEX_HOME/token-lens-hosts.txt`，每行一个 HTTPS 域名，或设置 `TOKEN_LENS_TRUSTED_HOSTS` 环境变量；CC Switch 中已启用 `sub2api` 模板的站点也会自动放行）：
+
+```powershell
+.\install.ps1 -TrustedHosts "relay.example.com"
 ```
 
 若需要严格纯离线模式（完全禁止联网查询余额），可改用 `-Offline`；旧版使用的 `-TrueSota` 参数仍保持兼容：
@@ -59,7 +65,7 @@ cd GPTquota
 
 | 面板显示 | 依据 | 使用范围 |
 | --- | --- | --- |
-| API 额度、已用比例 | 服务商返回的 `quota.remaining`、`quota.used / quota.limit` | 当前 TrueSOTA Key 的美元额度周期，不随下方日期变化 |
+| API 额度、已用比例 | 服务商余额接口返回的剩余金额、已用与总额（如适用） | 当前激活服务商的账户/Key 额度，不随下方日期变化 |
 | 服务商今日扣费 | `usage.today.actual_cost` | 服务商自己的统计日和账户范围 |
 | CC Switch · 记录费用 | 本机 `proxy_request_logs` 中 Codex 请求的 `total_cost_usd` 之和 | 选择 CC Switch 时，所有页签均使用此来源；最近一轮按当前主聊天轮次起点匹配 |
 | 本地记录 · 估算费用 | 可用的主聊天及辅助日志累计计数差值 × [内置模型费率](plugins/token-lens/meter.py) | 选择本地记录时独立计算，不用 CC Switch 的费用或单价 |
@@ -79,7 +85,7 @@ cd GPTquota
 
 ## 刷新与隐私
 
-- 默认安装（未传 `-Offline`）时，插件仅在当前激活的 Codex 服务商地址为 `https://true-sota.com` 或其 `/v1` 路径时，使用现有 Key 经 HTTPS 请求 `/v1/usage`。其中「本地记录」路线支持 `$CODEX_HOME/config.toml`（含 `model_providers.<id>.base_url`、`openai_base_url` 及 UTF-8 BOM）与对应的 `experimental_bearer_token`、`env_key` 环境变量、`$CODEX_HOME/auth.json`（排除 `chatgpt` 等非 API Key 登录态）及 `OPENAI_BASE_URL` / `OPENAI_API_KEY` 环境变量；仅当配置指向本地代理且存在 `cc-switch.db` 时回退读取 CC Switch 中的 TrueSOTA Key，无 CC Switch 时完全不打开数据库。「CC Switch」路线仅从 `~/.cc-switch/cc-switch.db` 读取当前服务商配置。插件不接受界面传入的地址，不跟随重定向，不在项目、缓存文件或界面中保存或展示 Key。切换服务商时清除上一个账户的展示数据。
+- 默认安装（未传 `-Offline`）时，插件仅在当前激活的 Codex 服务商命中内置安全域名（`true-sota.com`、`api.deepseek.com`、`openrouter.ai`、`api.siliconflow.cn/.com`、`api.stepfun.com/.ai`、`api.novita.ai`、`api.xiaomimimo.com`、`88api.ai/.net`）或本机 Sub2API 白名单（`$CODEX_HOME/token-lens-hosts.txt`、`TOKEN_LENS_TRUSTED_HOSTS` 环境变量、或 CC Switch 中已启用的 `sub2api` 模板，均仅限合法 HTTPS 域名且拒绝 IP/localhost）时，才使用现有 Key 经 HTTPS 查询对应余额接口。其中「本地记录」路线支持 `$CODEX_HOME/config.toml`（含 `model_providers.<id>.base_url`、`openai_base_url` 及 UTF-8 BOM）与对应的 `experimental_bearer_token`、`env_key` 环境变量、`$CODEX_HOME/auth.json`（排除 `chatgpt` 等非 API Key 登录态）及 `OPENAI_BASE_URL` / `OPENAI_API_KEY` 环境变量；仅当配置指向本地代理且存在 `cc-switch.db` 时回退读取 CC Switch 中的服务商 Key，无 CC Switch 时完全不打开数据库。「CC Switch」路线仅从 `~/.cc-switch/cc-switch.db` 读取当前服务商配置。插件不接受界面传入的地址，不跟随重定向，不在项目、缓存文件或界面中保存或展示 Key。切换服务商时清除上一个账户的展示数据。
 - 本地读取 `$CODEX_HOME/sessions`（默认 `~/.codex/sessions`）和 `~/.cc-switch/cc-switch.db`。面板会显示项目文件夹名、时间、会话短标识和汇总数据，不展示对话内容。公开截图前请检查项目名和余额。
 - 面板可见时每 5 秒刷新。余额按进程缓存 30 秒，失败后约 20 秒重试；点击右上角刷新按钮可绕过 30 秒缓存立即重查（含 5 秒防抖）。有历史值时标注上次成功时间，未获取到余额时不会显示成 $0。
 
