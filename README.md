@@ -10,9 +10,9 @@
 | :---: | :---: |
 | <img src="docs/images/local-v1.1.3.png" width="360" alt="本地记录下拉选择，展示 Token 及标准单价估算费用"> | <img src="docs/images/cc-v1.1.3.png" width="360" alt="同一布局切换 CC Switch，展示请求账本记录的费用"> |
 
-截图使用虚构的项目名和账单数据（v1.2.0 沿用该紧凑布局）。**顶部始终显示当前 Key 的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及启用余额查询后的服务商今日扣费和剩余 Token 换算说明。
+截图使用虚构的项目名和账单数据（v1.2.1 沿用该紧凑布局）。**顶部始终显示当前 Key 的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及启用余额查询后的服务商今日扣费和剩余 Token 换算说明。
 
-在 **TrueSOTA 右侧的三角下拉框**选择「本地记录」或「CC Switch」，所有日期页签都使用所选来源，板块间距保持一致。浏览器允许本地存储时会记住选择。第一次打开会优先使用已存在的 CC Switch 数据库，否则使用本地记录。显式选择 CC Switch 后若数据库不可用，会显示提示和空记录，不悄悄替换为本地数字。两条路线完全独立：选择「本地记录」时不读取 CC Switch 数据库，直接从本机 Codex 配置（`config.toml` 与 `auth.json` 或环境变量）识别 TrueSOTA 余额；选择「CC Switch」时仅从 `cc-switch.db` 读取账本与服务商 Key。
+在 **TrueSOTA 右侧的三角下拉框**选择「本地记录」或「CC Switch」，所有日期页签都使用所选来源，板块间距保持一致。浏览器允许本地存储时会记住选择。第一次打开会优先使用已存在的 CC Switch 数据库，否则自动切到「本地记录」并提示「未检测到 CC Switch，已为您切换至本地记录。」。显式选择 CC Switch 后若数据库不可用，会显示提示和空记录，不悄悄替换为本地数字。两条路线在用量与费用上完全独立：选择「本地记录」时仅读取本地 Codex 日志估算费用，顶部余额优先从本机 Codex 配置（`config.toml` 与 `auth.json` 或环境变量）识别 TrueSOTA；仅当 Codex 配置指向本地回环代理（如 `127.0.0.1`）且存在 `cc-switch.db` 时，才借读代理背后真实的 TrueSOTA Key；选择「CC Switch」时从 `cc-switch.db` 读取账本与服务商 Key。
 
 正式安装包和版本说明见 [GitHub Releases](https://github.com/zh-984/GPTquota/releases) 与 [更新记录](CHANGELOG.md)。下载源码或安装包后解压，再运行安装脚本。
 
@@ -79,7 +79,7 @@ cd GPTquota
 
 ## 刷新与隐私
 
-- 默认安装（未传 `-Offline`）时，插件仅在当前激活的 Codex 服务商地址为 `https://true-sota.com` 或其 `/v1` 路径时，使用现有 Key 经 HTTPS 请求 `/v1/usage`。其中「本地记录」路线只读 `$CODEX_HOME/config.toml`（默认 `~/.codex/config.toml`）与对应的 `experimental_bearer_token`、`env_key` 环境变量或 `$CODEX_HOME/auth.json` 中的 `OPENAI_API_KEY`（排除 `chatgpt` 等非 API Key 登录态），不打开 `cc-switch.db`；「CC Switch」路线仅从 `~/.cc-switch/cc-switch.db` 读取当前服务商配置。插件不接受界面传入的地址，不跟随重定向，不在项目、缓存文件或界面中保存或展示 Key。切换服务商时清除上一个账户的展示数据。
+- 默认安装（未传 `-Offline`）时，插件仅在当前激活的 Codex 服务商地址为 `https://true-sota.com` 或其 `/v1` 路径时，使用现有 Key 经 HTTPS 请求 `/v1/usage`。其中「本地记录」路线支持 `$CODEX_HOME/config.toml`（含 `model_providers.<id>.base_url`、`openai_base_url` 及 UTF-8 BOM）与对应的 `experimental_bearer_token`、`env_key` 环境变量、`$CODEX_HOME/auth.json`（排除 `chatgpt` 等非 API Key 登录态）及 `OPENAI_BASE_URL` / `OPENAI_API_KEY` 环境变量；仅当配置指向本地代理且存在 `cc-switch.db` 时回退读取 CC Switch 中的 TrueSOTA Key，无 CC Switch 时完全不打开数据库。「CC Switch」路线仅从 `~/.cc-switch/cc-switch.db` 读取当前服务商配置。插件不接受界面传入的地址，不跟随重定向，不在项目、缓存文件或界面中保存或展示 Key。切换服务商时清除上一个账户的展示数据。
 - 本地读取 `$CODEX_HOME/sessions`（默认 `~/.codex/sessions`）和 `~/.cc-switch/cc-switch.db`。面板会显示项目文件夹名、时间、会话短标识和汇总数据，不展示对话内容。公开截图前请检查项目名和余额。
 - 面板可见时每 5 秒刷新。余额按进程缓存 30 秒，失败后约 20 秒重试；点击右上角刷新按钮可绕过 30 秒缓存立即重查（含 5 秒防抖）。有历史值时标注上次成功时间，未获取到余额时不会显示成 $0。
 

@@ -8,7 +8,7 @@ import re
 import sqlite3
 
 from meter import TZ, Meter
-from quota import QuotaCache, current_key, local_key
+from quota import QuotaCache, current_key, local_info
 
 DB = Path.home() / '.cc-switch' / 'cc-switch.db'
 FIELDS = ('input_cost_usd', 'cache_read_cost_usd', 'cache_creation_cost_usd', 'output_cost_usd')
@@ -88,13 +88,23 @@ class Dashboard:
         if source not in ('local', 'cc', 'auto'):
             raise ValueError('Unknown billing source')
         result = self.meter.snapshot(selected)
-        use_cc = source == 'cc' or source == 'auto' and self.db_path.is_file()
+        has_cc = self.db_path.is_file()
+        use_cc = source == 'cc' or source == 'auto' and has_cc
         key = None
         if not use_cc:
             if self.online:
-                key = local_key()
+                key, is_proxy = local_info()
+                if key is None and is_proxy and has_cc:
+                    try:
+                        with closing(sqlite3.connect(self.db_path.as_uri()+'?mode=ro', uri=True, timeout=.3)) as db:
+                            db.execute('PRAGMA query_only=ON')
+                            db.execute('BEGIN')
+                            key = current_key(db)
+                    except (ValueError, TypeError, AttributeError, sqlite3.Error):
+                        pass
             result['billingSource'] = 'local'
-            result['ccAvailable'] = False if not self.online else self.db_path.is_file()
+            result['ccAvailable'] = False if not self.online else has_cc
+            result['ccMissingFallback'] = (source == 'auto' and not has_cc)
             result['quota'] = self.cache.get(key, force=force) if self.online else {'state':'offline'}
             return result
         result['views'] = {k: aggregate([]) for k in result['views']}
@@ -112,6 +122,7 @@ class Dashboard:
         except (sqlite3.Error, ValueError, TypeError, InvalidOperation, OverflowError):
             result['ledgerUnavailable'] = True
         result['billingSource'] = 'cc'
-        result['ccAvailable'] = self.db_path.is_file() and not result.get('ledgerUnavailable')
+        result['ccAvailable'] = has_cc and not result.get('ledgerUnavailable')
+        result['ccMissingFallback'] = False
         result['quota'] = self.cache.get(key, force=force) if self.online else {'state':'offline'}
         return result

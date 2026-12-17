@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins' / 'token-
 import lens
 from ledger import aggregate, apply_ledger
 from meter import TZ
-from quota import balance, current_key, local_key, QuotaCache
+from quota import balance, current_key, local_info, local_key, QuotaCache
 
 
 def sample():
@@ -103,6 +103,23 @@ class QuotaTests(unittest.TestCase):
                 encoding='utf-8')
             self.assertEqual(local_key(root), 'fixture-bearer')
 
+            # BOM + built-in openai_base_url + proxy detection + env fallback
+            (root / 'config.toml').write_bytes(
+                '\ufeffopenai_base_url = "https://true-sota.com/v1"\n'.encode('utf-8'))
+            (root / 'auth.json').write_bytes(
+                '\ufeff{"OPENAI_API_KEY": "fixture-bom"}\n'.encode('utf-8'))
+            self.assertEqual(local_key(root), 'fixture-bom')
+
+            (root / 'config.toml').write_text(
+                'model_provider="custom"\n[model_providers.custom]\nbase_url="http://127.0.0.1:15721/v1"\n',
+                encoding='utf-8')
+            self.assertEqual(local_info(root), (None, True))
+
+            (root / 'config.toml').unlink()
+            (root / 'auth.json').unlink()
+            with patch.dict('os.environ', {'OPENAI_BASE_URL': 'https://true-sota.com/v1', 'OPENAI_API_KEY': 'fixture-openai-env'}):
+                self.assertEqual(local_key(root), 'fixture-openai-env')
+
     def test_force_refresh_bypasses_ttl_with_debounce_and_ignores_stale_gen(self):
         cache = QuotaCache()
         first = dict(limit=100.0, used=20.0, remaining=80.0, percent=20.0, at='01:00:00')
@@ -133,7 +150,7 @@ class QuotaTests(unittest.TestCase):
             self.assertIsNone(cache._data)
 
     def test_mcp_dispatch_passes_source_and_force(self):
-        self.assertEqual(lens.INFO['version'], '1.2.0')
+        self.assertEqual(lens.INFO['version'], '1.2.1')
         with patch.object(lens.METER, 'snapshot', return_value={'ok': True}) as mocked_snap:
             res = lens.dispatch('tools/call', {'name': 'usage_refresh', 'arguments': {'chat': 'abc', 'source': 'local', 'force': True}})
         self.assertEqual(res['structuredContent'], {'ok': True})

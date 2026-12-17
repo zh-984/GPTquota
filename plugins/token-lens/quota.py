@@ -35,6 +35,14 @@ def valid_url(url):
             and not parts.query and not parts.fragment)
 
 
+def is_loopback_url(url):
+    if not isinstance(url, str):
+        return False
+    parts = urlsplit(url.strip())
+    return (parts.scheme.lower() in ('http', 'https')
+            and (parts.hostname or '').lower() in ('127.0.0.1', 'localhost', '::1'))
+
+
 def valid_key(key):
     if not isinstance(key, str):
         return None
@@ -48,8 +56,11 @@ def _active_provider(settings):
     active = settings.get('model_provider')
     providers = settings.get('model_providers')
     if isinstance(active, str) and active.strip():
+        active = active.strip()
         if isinstance(providers, dict) and isinstance(providers.get(active), dict):
             return providers[active], settings
+        if active == 'openai':
+            return None, settings
         return None, None
     return None, settings
 
@@ -64,7 +75,10 @@ def current_key(db):
     settings = tomllib.loads(config or '')
     provider, top = _active_provider(settings)
     table = provider if provider is not None else top
-    if not isinstance(table, dict) or not valid_url(table.get('base_url')):
+    if not isinstance(table, dict):
+        return None
+    base_url = table.get('base_url') or (top.get('openai_base_url') if table is top else None)
+    if not valid_url(base_url):
         return None
     return valid_key(key) or valid_key(table.get('experimental_bearer_token'))
 
@@ -74,44 +88,69 @@ def _auth_json_key(auth):
         return None
     mode = auth.get('auth_mode')
     if mode is not None:
-        if mode != 'apikey':
+        if str(mode).lower() not in ('apikey', 'api_key'):
             return None
     elif any(auth.get(k) is not None for k in ('personal_access_token', 'bedrock_api_key', 'bedrock_access_keys')):
         return None
     return valid_key(auth.get('OPENAI_API_KEY'))
 
 
-def local_key(home=None):
+def local_info(home=None):
     root = Path(home) if home is not None else codex_home()
     cfg_path = root / 'config.toml'
-    try:
-        if not cfg_path.is_file():
-            return None
-        settings = tomllib.loads(cfg_path.read_text(encoding='utf-8'))
-    except (OSError, UnicodeDecodeError, ValueError):
-        return None
+    settings = {}
+    if cfg_path.is_file():
+        try:
+            settings = tomllib.loads(cfg_path.read_text(encoding='utf-8-sig'))
+        except (OSError, UnicodeDecodeError, ValueError):
+            return None, False
     provider, top = _active_provider(settings)
-    table = provider if provider is not None else top
-    if not isinstance(table, dict) or not valid_url(table.get('base_url')):
-        return None
+    if provider is not None:
+        table = provider
+        base_url = provider.get('base_url')
+    elif isinstance(top, dict):
+        table = top
+        active = top.get('model_provider')
+        base_url = (top.get('openai_base_url')
+                    or (None if isinstance(active, str) and active.strip() else top.get('base_url'))
+                    or os.environ.get('OPENAI_BASE_URL'))
+    else:
+        return None, False
+    if is_loopback_url(base_url):
+        return None, True
+    if not valid_url(base_url):
+        return None, False
     bearer = valid_key(table.get('experimental_bearer_token'))
     if bearer:
-        return bearer
+        return bearer, False
     env_name = table.get('env_key')
     if isinstance(env_name, str) and ENV_NAME.fullmatch(env_name):
         env_val = valid_key(os.environ.get(env_name))
         if env_val:
-            return env_val
-    if env_name not in (None, 'OPENAI_API_KEY') and table.get('requires_openai_auth') is not True:
-        return None
+            return env_val, False
+    if provider is not None and env_name not in (None, 'OPENAI_API_KEY') and table.get('requires_openai_auth') is not True:
+        return None, False
     auth_path = root / 'auth.json'
-    try:
-        if not auth_path.is_file():
-            return None
-        auth = json.loads(auth_path.read_text(encoding='utf-8'))
-    except (OSError, UnicodeDecodeError, ValueError):
-        return None
-    return _auth_json_key(auth)
+    auth = None
+    if auth_path.is_file():
+        try:
+            auth = json.loads(auth_path.read_text(encoding='utf-8-sig'))
+        except (OSError, UnicodeDecodeError, ValueError):
+            return None, False
+        key = _auth_json_key(auth)
+        if key:
+            return key, False
+    if provider is None and (auth is None or _auth_json_key(auth) is None):
+        mode = auth.get('auth_mode') if isinstance(auth, dict) else None
+        if mode is None or str(mode).lower() in ('apikey', 'api_key'):
+            env_key = valid_key(os.environ.get('OPENAI_API_KEY'))
+            if env_key:
+                return env_key, False
+    return None, False
+
+
+def local_key(home=None):
+    return local_info(home)[0]
 
 
 def number(value):

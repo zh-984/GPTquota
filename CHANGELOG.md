@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.2.1
+
+- 首次打开未检测到 CC Switch 时自动切换为「本地记录」，并在提示区展示「未检测到 CC Switch，已为您切换至本地记录。」。
+- 补全 Codex 原生配置兼容：支持顶层 `openai_base_url`、`OPENAI_BASE_URL` / `OPENAI_API_KEY` 环境变量及带 UTF-8 BOM 的 `config.toml` / `auth.json`。
+- 兼容 CC Switch 本地回环代理模式（如 `127.0.0.1`）：当切至「本地记录」查看本地日志费用且 `config.toml` 指向本地代理时，顶部余额可回退读取 CC Switch 中对应的 TrueSOTA Key，同时下方费用仍与账本严格隔离。
+- 保持原有界面布局与字号不变，版本号更新至 `1.2.1`，单元测试扩展至 16 项。
+
 ## 1.2.0
 
 - 「本地记录」与「CC Switch」彻底独立：无 CC Switch 且直接修改 Codex 原生配置文件（`$CODEX_HOME/config.toml` 与 `auth.json`、`env_key` 或 `experimental_bearer_token`）时也可自动识别并查询 TrueSOTA 实时余额；选择「本地记录」时不读取 `cc-switch.db`。
