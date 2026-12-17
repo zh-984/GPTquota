@@ -206,6 +206,8 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual(mimo_balance({'balance_infos': [{'currency': 'CNY', 'total_available': '12.50', 'frozen_balance': '2.50'}]})['remaining'], 10.0)
         self.assertEqual(api88_balance({'code': True, 'data': {'user_quota': {'total_available': 1000000}}})['remaining'], 2.0)
         self.assertEqual(sub2api_balance({'isValid': True, 'remaining': 12.34, 'unit': 'USD'}, 'Relay')['remaining'], 12.34)
+        self.assertEqual(sub2api_balance({'isValid': True, 'remaining': 15, 'quota': {'limit': 20, 'used': 5}}, 'Relay')['remaining'], 15.0)
+        self.assertEqual(sub2api_balance({'isValid': True, 'quota': {'limit': 20, 'used': 5}}, 'Relay')['remaining'], 15.0)
 
     def test_auth_401_sets_auth_reason(self):
         cache = QuotaCache()

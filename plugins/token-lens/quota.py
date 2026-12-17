@@ -347,7 +347,7 @@ def sub2api_balance(payload, provider='Sub2API'):
     if not isinstance(payload, dict) or payload.get('isValid') is False:
         raise ValueError('Inactive quota')
     quota = payload.get('quota') if isinstance(payload.get('quota'), dict) else {}
-    if payload.get('mode') == 'quota_limited' and quota.get('unit') == 'USD':
+    if payload.get('mode') == 'quota_limited' and quota.get('unit') == 'USD' and quota.get('remaining') is not None:
         return dict(balance(payload), unit='USD', provider=provider)
     unit = str(payload.get('unit') or quota.get('unit') or 'USD').upper()
     if unit not in ('USD', 'CNY'):
@@ -356,7 +356,8 @@ def sub2api_balance(payload, provider='Sub2API'):
         limit = number(quota['limit'])
         if limit > 0:
             used = number(quota.get('used', 0))
-            left = number(quota['remaining'])
+            raw_left = quota.get('remaining') if quota.get('remaining') is not None else payload.get('remaining')
+            left = number(raw_left) if raw_left is not None else limit - used
             if used < 0 or left > limit:
                 raise ValueError('Invalid quota')
             return dict(limit=float(limit), used=float(used), remaining=float(left),
