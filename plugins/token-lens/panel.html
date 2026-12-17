@@ -57,7 +57,7 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 const $ = id => document.getElementById(id), text = (id,s) => {$(id).textContent=s};
 const fmt=n=>n.toLocaleString('en-US'), usd=n=>'$'+n.toFixed(n>0&&n<.01?4:2);
 const colors=['var(--mint)','var(--blue)','var(--rose)','var(--warm)'];
-let view='today', data=null, choice='', optionsKey='', busy=false, again=false;
+let view='today', data=null, choice='', optionsKey='', busy=false, again=false, forceNext=false, loadingTimer=0;
 let billing='auto';
 try{const saved=localStorage.getItem('token-lens-source');if(['local','cc'].includes(saved))billing=saved}catch{}
 function renderBalance(q){
@@ -120,6 +120,8 @@ function received(d){
  if(billing!=='auto'&&d?.billingSource!==billing)return;
  if(!d?.views || (choice && d.selected!==choice && d.chats.some(c=>c.id===choice)))return;
  data=d;text('error','');text('sync',d.at);$('sync').className='live';render();
+ if(d.quota?.state==='loading'&&!loadingTimer){loadingTimer=setTimeout(()=>{loadingTimer=0;if(!document.hidden&&!busy)refresh()},1000)}
+ else if(d.quota?.state!=='loading'&&loadingTimer){clearTimeout(loadingTimer);loadingTimer=0}
 }
 const local=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&parent===window;
 const pending=new Map();let seq=0,ready=local;
@@ -131,21 +133,23 @@ function rpc(method,params){return new Promise((resolve,reject)=>{
 window.addEventListener('message',e=>{
  const msg=e.data;if(local||e.source!==parent||msg?.jsonrpc!=='2.0')return;
  if(msg.method==='ui/notifications/tool-result')received(msg.params?.structuredContent);
- else if(msg.method==='ui/resource-teardown'){clearInterval(timer);send({id:msg.id,result:{}})}
+ else if(msg.method==='ui/resource-teardown'){clearInterval(timer);clearTimeout(loadingTimer);send({id:msg.id,result:{}})}
  else if(!msg.method&&pending.has(msg.id)){pending.get(msg.id)(msg);pending.delete(msg.id)}
 });
-async function refresh(){
+async function refresh(force=false){
+ if(force===true)forceNext=true;
  if(busy){again=true;return}busy=true;$('refresh').disabled=true;
+ const reqForce=forceNext;forceNext=false;
  try{
-  if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+billing,{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
+  if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+billing+(reqForce?'&force=1':''),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
   else if(!ready){
-   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.1.3'},appCapabilities:{},protocolVersion:'2026-01-26'});
+   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.2.0'},appCapabilities:{},protocolVersion:'2026-01-26'});
    send({method:'ui/notifications/initialized'});ready=true;again=true;
-  }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:billing}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
+  }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:billing,force:reqForce}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
  }catch{ $('sync').className='';text('sync','未连接');text('error','暂时无法连接本地用量服务，正在重试。') }
  finally{busy=false;$('refresh').disabled=false;if(again){again=false;refresh()}}
 }
-$('refresh').onclick=refresh;
+$('refresh').onclick=()=>refresh(true);
 $('chats').onchange=e=>{choice=e.target.value;refresh()};
 $('billing').onchange=e=>{billing=e.target.value;try{localStorage.setItem('token-lens-source',billing)}catch{}refresh()};
 for(const btn of document.querySelectorAll('nav button'))btn.onclick=()=>{view=btn.dataset.key;render()};

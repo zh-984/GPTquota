@@ -80,6 +80,81 @@ class LocalMeterTests(unittest.TestCase):
             self.assertFalse(snap['ccAvailable'])
             self.assertEqual(snap['views']['today']['tokens'],0)
 
+    def test_local_mode_and_auto_without_cc_read_native_quota_without_opening_db(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            sessions = root / 'sessions'
+            sessions.mkdir()
+            main = dict(input_tokens=1000, cached_input_tokens=800, output_tokens=100, total_tokens=1100)
+            write_log(sessions / f'rollout-2026-01-01T00-00-00-{MAIN}.jsonl', MAIN, main)
+            (root / 'config.toml').write_text(
+                'model_provider="ts"\n[model_providers.ts]\nbase_url="https://true-sota.com/v1"\n',
+                encoding='utf-8',
+            )
+            (root / 'auth.json').write_text('{"OPENAI_API_KEY":"native-key"}', encoding='utf-8')
+            existing_db = root / 'existing.db'
+            existing_db.write_bytes(b'')
+            quota_sample = dict(limit=100.0, used=20.0, remaining=80.0, percent=20.0, at='01:00:00')
+            with patch.dict('os.environ', {'CODEX_HOME': str(root)}), \
+                 patch('quota.fetch', return_value=quota_sample) as mocked_fetch, \
+                 patch('ledger.sqlite3.connect', side_effect=AssertionError('database opened')):
+                local_dash = Dashboard(existing_db, online=True)
+                local_dash.meter = Meter(sessions)
+                snap = local_dash.snapshot(source='local', force=True)
+                self.assertEqual(snap['billingSource'], 'local')
+                self.assertEqual(snap['quota']['state'], 'ready')
+                self.assertEqual(snap['quota']['remaining'], 80.0)
+                mocked_fetch.assert_called_once_with('native-key')
+
+                auto_dash = Dashboard(root / 'missing.db', online=True)
+                auto_dash.meter = Meter(sessions)
+                snap_auto = auto_dash.snapshot(source='auto', force=True)
+                self.assertEqual(snap_auto['billingSource'], 'local')
+                self.assertEqual(snap_auto['quota']['state'], 'ready')
+
+    def test_cc_mode_reads_db_provider_and_ignores_native_config(self):
+        from contextlib import closing
+        import sqlite3
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            sessions = root / 'sessions'
+            sessions.mkdir()
+            (root / 'config.toml').write_text(
+                'model_provider="ts"\n[model_providers.ts]\nbase_url="https://true-sota.com/v1"\n',
+                encoding='utf-8',
+            )
+            (root / 'auth.json').write_text('{"OPENAI_API_KEY":"native-key"}', encoding='utf-8')
+            db_path = root / 'cc-switch.db'
+            with closing(sqlite3.connect(db_path)) as db:
+                db.execute('create table providers (settings_config text, app_type text, is_current int)')
+                db.execute('''create table proxy_request_logs (created_at,session_id,model,pricing_model,
+                    input_tokens,cache_read_tokens,cache_creation_tokens,output_tokens,input_token_semantics,
+                    input_cost_usd,cache_read_cost_usd,cache_creation_cost_usd,output_cost_usd,total_cost_usd,app_type)''')
+                cfg = 'model_provider="cc"\n[model_providers.cc]\nbase_url="https://true-sota.com/v1"'
+                settings = json.dumps(dict(config=cfg, auth=dict(OPENAI_API_KEY='cc-key')))
+                db.execute("insert into providers values (?, 'codex', 1)", (settings,))
+                ts = int(datetime.now(TZ).timestamp())
+                db.execute('''insert into proxy_request_logs values (?,?,'gpt-6.3-astra',null,1000,0,0,100,1,
+                    '0.008','0','0','0.004','0.012','codex')''', (ts, 'codex_s1'))
+                db.commit()
+            quota_sample = dict(limit=50.0, used=10.0, remaining=40.0, percent=20.0, at='01:05:00')
+            with patch.dict('os.environ', {'CODEX_HOME': str(root)}), \
+                 patch('quota.fetch', return_value=quota_sample) as mocked_fetch:
+                dash = Dashboard(db_path, online=True)
+                dash.meter = Meter(sessions)
+                snap_cc = dash.snapshot(source='cc', force=True)
+                self.assertEqual(snap_cc['billingSource'], 'cc')
+                self.assertTrue(snap_cc['ccAvailable'])
+                self.assertEqual(snap_cc['views']['today']['tokens'], 1100)
+                self.assertEqual(snap_cc['quota']['remaining'], 40.0)
+                mocked_fetch.assert_called_once_with('cc-key')
+
+                mocked_fetch.reset_mock()
+                with patch('ledger.sqlite3.connect', side_effect=AssertionError('database opened')):
+                    snap_local = dash.snapshot(source='local', force=True)
+                self.assertEqual(snap_local['billingSource'], 'local')
+                mocked_fetch.assert_called_once_with('native-key')
+
 
 if __name__=='__main__':
     unittest.main()

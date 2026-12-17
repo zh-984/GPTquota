@@ -8,7 +8,7 @@ import re
 import sqlite3
 
 from meter import TZ, Meter
-from quota import QuotaCache, current_key
+from quota import QuotaCache, current_key, local_key
 
 DB = Path.home() / '.cc-switch' / 'cc-switch.db'
 FIELDS = ('input_cost_usd', 'cache_read_cost_usd', 'cache_creation_cost_usd', 'output_cost_usd')
@@ -84,17 +84,20 @@ class Dashboard:
         self.online = online
         self.cache = QuotaCache()
 
-    def snapshot(self, selected='', source='auto'):
+    def snapshot(self, selected='', source='auto', force=False):
         if source not in ('local', 'cc', 'auto'):
             raise ValueError('Unknown billing source')
         result = self.meter.snapshot(selected)
-        if source == 'local' and not self.online:
-            result.update(billingSource='local', ccAvailable=False, quota={'state':'offline'})
-            return result
         use_cc = source == 'cc' or source == 'auto' and self.db_path.is_file()
-        if use_cc:
-            result['views'] = {k: aggregate([]) for k in result['views']}
         key = None
+        if not use_cc:
+            if self.online:
+                key = local_key()
+            result['billingSource'] = 'local'
+            result['ccAvailable'] = False if not self.online else self.db_path.is_file()
+            result['quota'] = self.cache.get(key, force=force) if self.online else {'state':'offline'}
+            return result
+        result['views'] = {k: aggregate([]) for k in result['views']}
         try:
             with closing(sqlite3.connect(self.db_path.as_uri()+'?mode=ro', uri=True, timeout=.3)) as db:
                 db.row_factory = sqlite3.Row
@@ -105,11 +108,10 @@ class Dashboard:
                         key = current_key(db)
                     except (ValueError, TypeError, AttributeError, sqlite3.Error):
                         pass
-                if use_cc:
-                    apply_ledger(db, result, datetime.now(TZ).date())
+                apply_ledger(db, result, datetime.now(TZ).date())
         except (sqlite3.Error, ValueError, TypeError, InvalidOperation, OverflowError):
             result['ledgerUnavailable'] = True
-        result['billingSource'] = 'cc' if use_cc else 'local'
+        result['billingSource'] = 'cc'
         result['ccAvailable'] = self.db_path.is_file() and not result.get('ledgerUnavailable')
-        result['quota'] = self.cache.get(key) if self.online else {'state':'offline'}
+        result['quota'] = self.cache.get(key, force=force) if self.online else {'state':'offline'}
         return result

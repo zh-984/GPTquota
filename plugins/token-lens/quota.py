@@ -1,13 +1,57 @@
 """Opt-in, read-only TrueSOTA balance. The app never accepts an endpoint or key from the UI."""
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+import hashlib
 import http.client
 import json
-from threading import Lock, Thread
+import os
+from pathlib import Path
+import re
+from threading import Event, Lock, Thread
 from time import monotonic
 import tomllib
+from urllib.parse import urlsplit
 
 from meter import TZ
+
+ENV_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,127}$')
+TTL_READY = 30
+TTL_ERROR = 20
+FORCE_DEBOUNCE = 5
+FORCE_WAIT = 1.5
+
+
+def codex_home():
+    return Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
+
+
+def valid_url(url):
+    if not isinstance(url, str):
+        return False
+    parts = urlsplit(url.strip())
+    return (parts.scheme.lower() == 'https'
+            and parts.netloc.lower() == 'true-sota.com'
+            and parts.path.rstrip('/') in ('', '/v1')
+            and not parts.query and not parts.fragment)
+
+
+def valid_key(key):
+    if not isinstance(key, str):
+        return None
+    key = key.strip()
+    return key if key and key.isascii() and key.isprintable() and not any(c.isspace() for c in key) else None
+
+
+def _active_provider(settings):
+    if not isinstance(settings, dict):
+        return None, None
+    active = settings.get('model_provider')
+    providers = settings.get('model_providers')
+    if isinstance(active, str) and active.strip():
+        if isinstance(providers, dict) and isinstance(providers.get(active), dict):
+            return providers[active], settings
+        return None, None
+    return None, settings
 
 
 def current_key(db):
@@ -18,10 +62,56 @@ def current_key(db):
         return None
     config, key = rows[0]
     settings = tomllib.loads(config or '')
-    provider = settings.get('model_providers', {}).get(settings.get('model_provider'), {})
-    if provider.get('base_url', '').rstrip('/') not in ('https://true-sota.com', 'https://true-sota.com/v1'):
+    provider, top = _active_provider(settings)
+    table = provider if provider is not None else top
+    if not isinstance(table, dict) or not valid_url(table.get('base_url')):
         return None
-    return key if isinstance(key, str) and key and key.isascii() and key.isprintable() else None
+    return valid_key(key) or valid_key(table.get('experimental_bearer_token'))
+
+
+def _auth_json_key(auth):
+    if not isinstance(auth, dict):
+        return None
+    mode = auth.get('auth_mode')
+    if mode is not None:
+        if mode != 'apikey':
+            return None
+    elif any(auth.get(k) is not None for k in ('personal_access_token', 'bedrock_api_key', 'bedrock_access_keys')):
+        return None
+    return valid_key(auth.get('OPENAI_API_KEY'))
+
+
+def local_key(home=None):
+    root = Path(home) if home is not None else codex_home()
+    cfg_path = root / 'config.toml'
+    try:
+        if not cfg_path.is_file():
+            return None
+        settings = tomllib.loads(cfg_path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    provider, top = _active_provider(settings)
+    table = provider if provider is not None else top
+    if not isinstance(table, dict) or not valid_url(table.get('base_url')):
+        return None
+    bearer = valid_key(table.get('experimental_bearer_token'))
+    if bearer:
+        return bearer
+    env_name = table.get('env_key')
+    if isinstance(env_name, str) and ENV_NAME.fullmatch(env_name):
+        env_val = valid_key(os.environ.get(env_name))
+        if env_val:
+            return env_val
+    if env_name not in (None, 'OPENAI_API_KEY') and table.get('requires_openai_auth') is not True:
+        return None
+    auth_path = root / 'auth.json'
+    try:
+        if not auth_path.is_file():
+            return None
+        auth = json.loads(auth_path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return _auth_json_key(auth)
 
 
 def number(value):
@@ -71,37 +161,64 @@ class QuotaCache:
     def __init__(self):
         self._lock = Lock()
         self._identity = None
+        self._gen = 0
         self._next = 0
+        self._last = None
         self._data = None
         self._pending = False
+        self._done = None
 
-    def get(self, key):
-        import hashlib
+    def get(self, key, force=False):
         identity = hashlib.sha256(key.encode()).digest() if key else None
+        done = None
+        wait_event = None
         with self._lock:
+            now = monotonic()
             if identity != self._identity:
-                self._identity, self._data, self._next = identity, None, 0
+                self._gen += 1
+                self._identity, self._data, self._next, self._last, self._pending, self._done = (
+                    identity, None, 0, None, False, None)
             if not key:
                 return {'state':'unavailable'}
-            if not self._pending and monotonic() >= self._next:
+            can_force = force and (self._last is None or now - self._last >= FORCE_DEBOUNCE)
+            due = now >= self._next or can_force
+            if not self._pending and due:
                 self._pending = True
-                Thread(target=self._read, args=(key, identity), daemon=True).start()
-            return self._data or {'state':'loading'}
+                done = Event()
+                self._done = done
+                Thread(target=self._read, args=(key, identity, self._gen, done), daemon=True).start()
+                wait_event = done if force else None
+            elif force and self._pending:
+                wait_event = self._done
+            snapshot = self._data or {'state':'loading'}
+        if wait_event is not None:
+            wait_event.wait(FORCE_WAIT)
+            with self._lock:
+                if identity == self._identity and self._data:
+                    return self._data
+        return snapshot
 
-    def _read(self, key, identity):
+    def _read(self, key, identity, gen=None, done=None):
         try:
-            data = fetch(key)
-        except Exception:
-            # Never surface exceptions or raw provider responses to the client.
-            data = None
-        with self._lock:
-            self._pending = False
-            if identity != self._identity:
-                return
-            if data:
-                self._data = dict(data, state='ready')
-            elif self._data and 'remaining' in self._data:
-                self._data = dict(self._data, state='stale')
-            else:
-                self._data = {'state':'error'}
-            self._next = monotonic() + (60 if data else 20)
+            try:
+                data = fetch(key)
+            except Exception:
+                # Never surface exceptions or raw provider responses to the client.
+                data = None
+            with self._lock:
+                if identity != self._identity or (gen is not None and gen != self._gen):
+                    return
+                self._pending = False
+                self._done = None
+                now = monotonic()
+                self._last = now
+                if data:
+                    self._data = dict(data, state='ready')
+                elif self._data and 'remaining' in self._data:
+                    self._data = dict(self._data, state='stale')
+                else:
+                    self._data = {'state':'error'}
+                self._next = now + (TTL_READY if data else TTL_ERROR)
+        finally:
+            if done is not None:
+                done.set()

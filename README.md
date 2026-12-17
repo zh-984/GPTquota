@@ -2,23 +2,23 @@
 
 **Token Lens 是一个 Windows 版 Codex 侧栏插件。** 打开面板就能看今天用了多少 Token、花了多少美元，还能按聊天查看用量和各模型的费用明细。查看时不用发送聊天消息。
 
-**没有 CC Switch 也能使用。** 本地模式独立读取 Codex 记录，汇总 Token 并估算费用；安装了 CC Switch 后，可以在同一面板切换到它的请求账本。通过 CC Switch 使用 TrueSOTA 美元限额 Key，还能查看服务商返回的余额、已用比例和预计剩余 Token。**余额查询是可选功能，目前只支持 TrueSOTA，不适用于所有 API Key 或 ChatGPT 订阅。**
+**没有 CC Switch 也能使用全部核心功能。** 本地模式独立读取 Codex 日志估算 Token 与费用，并直接从 Codex 原生配置文件读取 TrueSOTA 信息查询余额；安装了 CC Switch 后，也可以在同一面板切换到它的请求账本。通过 Codex 原生配置或 CC Switch 使用 TrueSOTA 美元限额 Key 时，均可在顶部查看服务商返回的实时剩余美元、已用比例和预计剩余 Token。**余额查询目前只支持 TrueSOTA，不适用于所有 API Key 或 ChatGPT 订阅。**
 
-## 界面预览（v1.1.3）
+## 界面预览
 
 | 本地记录：无需 CC Switch | CC Switch：使用请求账本 |
 | :---: | :---: |
 | <img src="docs/images/local-v1.1.3.png" width="360" alt="本地记录下拉选择，展示 Token 及标准单价估算费用"> | <img src="docs/images/cc-v1.1.3.png" width="360" alt="同一布局切换 CC Switch，展示请求账本记录的费用"> |
 
-截图使用虚构的项目名和账单数据。**顶部始终显示当前 Key 的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及启用余额查询后的服务商今日扣费和剩余 Token 换算说明。
+截图使用虚构的项目名和账单数据（v1.2.0 沿用该紧凑布局）。**顶部始终显示当前 Key 的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及启用余额查询后的服务商今日扣费和剩余 Token 换算说明。
 
-在 **TrueSOTA 右侧的三角下拉框**选择「本地记录」或「CC Switch」，所有日期页签都使用所选来源，板块间距保持一致。浏览器允许本地存储时会记住选择。第一次打开会优先使用已存在的 CC Switch 数据库，否则使用本地记录。显式选择 CC Switch 后若数据库不可用，会显示提示和空记录，不悄悄替换为本地数字。余额区域是当前 Key 的独立查询结果，不随费用来源改变；没有 CC Switch 时，仍可看本地费用，但暂不支持余额查询。
+在 **TrueSOTA 右侧的三角下拉框**选择「本地记录」或「CC Switch」，所有日期页签都使用所选来源，板块间距保持一致。浏览器允许本地存储时会记住选择。第一次打开会优先使用已存在的 CC Switch 数据库，否则使用本地记录。显式选择 CC Switch 后若数据库不可用，会显示提示和空记录，不悄悄替换为本地数字。两条路线完全独立：选择「本地记录」时不读取 CC Switch 数据库，直接从本机 Codex 配置（`config.toml` 与 `auth.json` 或环境变量）识别 TrueSOTA 余额；选择「CC Switch」时仅从 `cc-switch.db` 读取账本与服务商 Key。
 
-正式安装包和版本说明见 [v1.1.3 Release](https://github.com/zh-984/GPTquota/releases/tag/v1.1.3)。下载 ZIP 后解压，再运行安装脚本。
+正式安装包和版本说明见 [GitHub Releases](https://github.com/zh-984/GPTquota/releases) 与 [更新记录](CHANGELOG.md)。下载源码或安装包后解压，再运行安装脚本。
 
 ## 安装
 
-需要 Windows、Python 3.11 或更高版本（仅使用标准库）、支持插件面板的 Codex 桌面版，以及可在 PowerShell 中运行的 `python.exe` 和 `codex.exe`。可先执行 `python --version` 和 `codex plugin --help` 检查环境。
+需要 Windows、Python 3.11 或更高版本（仅使用标准库）、支持插件面板的 Codex 桌面版，以及可在 PowerShell 中运行的 `python.exe`（若 `codex.exe` 不在 `PATH` 中，安装脚本也会自动探测本机 Codex 桌面版自带的 `codex.exe`）。可先执行 `python --version` 检查环境。
 
 下载并解压仓库 ZIP，进入含有 `install.ps1` 的目录，或用 Git 获取源码：
 
@@ -27,16 +27,16 @@ git clone https://github.com/zh-984/GPTquota.git
 cd GPTquota
 ```
 
-**选一种模式安装**。只需要本机 Token 与费用统计：
+**直接运行安装脚本**。默认启用本地用量统计与 TrueSOTA 余额自动识别（仅当当前激活的服务商地址为 `https://true-sota.com` 或其 `/v1` 路径时才会发起查询；使用官方 API、ChatGPT 订阅或其他服务商时不会发送任何外部请求）：
 
 ```powershell
 .\install.ps1
 ```
 
-若还要查询余额，先在 CC Switch 中将当前 Codex 服务商切换到 TrueSOTA，然后使用：
+若需要严格纯离线模式（完全禁止联网查询余额），可改用 `-Offline`；旧版使用的 `-TrueSota` 参数仍保持兼容：
 
 ```powershell
-.\install.ps1 -TrueSota
+.\install.ps1 -Offline
 ```
 
 安装后，在 Codex 侧栏打开 **Token Lens**，也可在聊天右侧的「+」中选择它。默认展示「今天」。
@@ -79,13 +79,13 @@ cd GPTquota
 
 ## 刷新与隐私
 
-- 启用 `-TrueSota` 后，插件仅在 CC Switch 当前 Codex 服务商配置的地址为 `https://true-sota.com` 或其 `/v1` 路径时，使用该连接现有的 Key 经 HTTPS 请求同一服务商的 `/v1/usage`。不接受界面传入的地址，不跟随重定向，不在项目、缓存文件或界面中保存或展示 Key。切换服务商时清除上一个账户的展示数据。
+- 默认安装（未传 `-Offline`）时，插件仅在当前激活的 Codex 服务商地址为 `https://true-sota.com` 或其 `/v1` 路径时，使用现有 Key 经 HTTPS 请求 `/v1/usage`。其中「本地记录」路线只读 `$CODEX_HOME/config.toml`（默认 `~/.codex/config.toml`）与对应的 `experimental_bearer_token`、`env_key` 环境变量或 `$CODEX_HOME/auth.json` 中的 `OPENAI_API_KEY`（排除 `chatgpt` 等非 API Key 登录态），不打开 `cc-switch.db`；「CC Switch」路线仅从 `~/.cc-switch/cc-switch.db` 读取当前服务商配置。插件不接受界面传入的地址，不跟随重定向，不在项目、缓存文件或界面中保存或展示 Key。切换服务商时清除上一个账户的展示数据。
 - 本地读取 `$CODEX_HOME/sessions`（默认 `~/.codex/sessions`）和 `~/.cc-switch/cc-switch.db`。面板会显示项目文件夹名、时间、会话短标识和汇总数据，不展示对话内容。公开截图前请检查项目名和余额。
-- 面板可见时每 5 秒刷新。余额按进程缓存 60 秒，失败后约 20 秒重试。有历史值时标注上次成功时间，未获取到余额时不会显示成 $0。
+- 面板可见时每 5 秒刷新。余额按进程缓存 30 秒，失败后约 20 秒重试；点击右上角刷新按钮可绕过 30 秒缓存立即重查（含 5 秒防抖）。有历史值时标注上次成功时间，未获取到余额时不会显示成 $0。
 
 ## 更新与卸载
 
-更新时获取新版源码，再执行与首次安装相同的命令。需要余额功能请保留 `-TrueSota`。安装位置为 `%LOCALAPPDATA%\TokenLens`，升级前备份到同级 `TokenLens-backups`。
+更新时获取新版源码，再执行与首次安装相同的命令（若希望保持纯离线模式，请保留 `-Offline`）。安装位置为 `%LOCALAPPDATA%\TokenLens`，升级前备份到同级 `TokenLens-backups`。
 
 ```powershell
 codex plugin remove token-lens@local-token-lens

@@ -8,9 +8,10 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins' / 'token-lens'))
+import lens
 from ledger import aggregate, apply_ledger
 from meter import TZ
-from quota import balance, current_key, QuotaCache
+from quota import balance, current_key, local_key, QuotaCache
 
 
 def sample():
@@ -66,6 +67,77 @@ class QuotaTests(unittest.TestCase):
             db.execute('delete from providers')
             db.execute("insert into providers values (?, 'codex', 1)", (settings,))
             self.assertEqual(current_key(db), expected)
+
+    def test_local_key_reads_codex_config_auth_env_and_bearer(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'auth.json').write_text(json.dumps({'OPENAI_API_KEY': 'fixture-auth'}), encoding='utf-8')
+            (root / 'config.toml').write_text(
+                'model_provider="openai"\nbase_url="https://true-sota.com/v1"\n', encoding='utf-8')
+            self.assertIsNone(local_key(root))
+
+            (root / 'config.toml').write_text(
+                'model_provider="ts"\n[model_providers.ts]\nbase_url="http://true-sota.com/v1"\n', encoding='utf-8')
+            self.assertIsNone(local_key(root))
+
+            (root / 'config.toml').write_text(
+                'model_provider="ts"\n[model_providers.ts]\nbase_url="https://true-sota.com/v1"\n', encoding='utf-8')
+            self.assertEqual(local_key(root), 'fixture-auth')
+
+            (root / 'auth.json').write_text(
+                json.dumps({'auth_mode': 'chatgpt', 'OPENAI_API_KEY': 'stale-key'}), encoding='utf-8')
+            self.assertIsNone(local_key(root))
+
+            (root / 'auth.json').write_text(json.dumps({'OPENAI_API_KEY': 'fixture-auth'}), encoding='utf-8')
+            (root / 'config.toml').write_text(
+                'model_provider="ts"\n[model_providers.ts]\nbase_url="https://true-sota.com"\nenv_key="TS_TEST_KEY"\n',
+                encoding='utf-8')
+            with patch.dict('os.environ', {}, clear=False):
+                self.assertIsNone(local_key(root))
+            with patch.dict('os.environ', {'TS_TEST_KEY': 'fixture-env'}):
+                self.assertEqual(local_key(root), 'fixture-env')
+
+            (root / 'config.toml').write_text(
+                'model_provider="ts"\n[model_providers.ts]\nbase_url="https://true-sota.com/v1"\nexperimental_bearer_token="fixture-bearer"\n',
+                encoding='utf-8')
+            self.assertEqual(local_key(root), 'fixture-bearer')
+
+    def test_force_refresh_bypasses_ttl_with_debounce_and_ignores_stale_gen(self):
+        cache = QuotaCache()
+        first = dict(limit=100.0, used=20.0, remaining=80.0, percent=20.0, at='01:00:00')
+        second = dict(limit=100.0, used=35.0, remaining=65.0, percent=35.0, at='01:00:16')
+        with patch('quota.fetch', side_effect=[first, second]) as mocked_fetch:
+            with patch('quota.monotonic', return_value=10):
+                res1 = cache.get('key-a', force=True)
+            self.assertEqual(res1['remaining'], 80.0)
+            self.assertEqual(mocked_fetch.call_count, 1)
+            with patch('quota.monotonic', return_value=12):
+                res2 = cache.get('key-a', force=True)
+            self.assertEqual(res2['remaining'], 80.0)
+            self.assertEqual(mocked_fetch.call_count, 1)
+            with patch('quota.monotonic', return_value=16):
+                res3 = cache.get('key-a', force=True)
+            self.assertEqual(res3['remaining'], 65.0)
+            self.assertEqual(mocked_fetch.call_count, 2)
+
+        with patch('quota.Thread'):
+            cache.get('key-b')
+            id_b, stale_gen = cache._identity, cache._gen
+            cache.get('key-c')
+            cache.get('key-b')
+            self.assertTrue(cache._pending)
+            with patch('quota.fetch', return_value=first):
+                cache._read('key-b', id_b, gen=stale_gen)
+            self.assertTrue(cache._pending)
+            self.assertIsNone(cache._data)
+
+    def test_mcp_dispatch_passes_source_and_force(self):
+        self.assertEqual(lens.INFO['version'], '1.2.0')
+        with patch.object(lens.METER, 'snapshot', return_value={'ok': True}) as mocked_snap:
+            res = lens.dispatch('tools/call', {'name': 'usage_refresh', 'arguments': {'chat': 'abc', 'source': 'local', 'force': True}})
+        self.assertEqual(res['structuredContent'], {'ok': True})
+        mocked_snap.assert_called_once_with('abc', 'local', True)
 
 
 class LedgerTests(unittest.TestCase):

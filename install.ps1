@@ -1,7 +1,16 @@
-param([switch]$TrueSota)
+param([switch]$TrueSota, [switch]$Offline)
 $ErrorActionPreference = 'Stop'
-$python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
-$codex = (Get-Command codex.exe -CommandType Application | Select-Object -First 1).Source
+if ($TrueSota -and $Offline) { throw 'Specify either -TrueSota or -Offline, not both.' }
+$python = (Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+$codex = (Get-Command codex.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if (!$codex) {
+    $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
+    $candidates = @()
+    $pkg = Get-AppxPackage -Name 'OpenAI.Codex*' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($pkg) { $candidates += (Join-Path $pkg.InstallLocation 'app\resources\codex.exe') }
+    $candidates += (Join-Path $codexHome 'plugins\.plugin-appserver\codex.exe')
+    $codex = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
 if (!$python -or !$codex) { throw 'Python 3.11+ and the Codex CLI are required.' }
 & $python -I -B -c 'import tomllib, sqlite3'
 if ($LASTEXITCODE) { throw 'Python 3.11+ with sqlite3 is required.' }
@@ -29,7 +38,7 @@ $settings = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoo
 $server = $settings.mcpServers.'token-lens'
 $server.command = $python
 $server.args = @('-I','-B','-X','utf8',(Join-Path $plugin 'lens.py'))
-if ($TrueSota) { $server.args += '--truesota' }
+if (!$Offline) { $server.args += '--truesota' }
 [IO.File]::WriteAllText((Join-Path $plugin '.mcp.json'), ($settings | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
 & $codex plugin marketplace add $root --json
 if ($LASTEXITCODE) { throw 'Could not register local marketplace.' }

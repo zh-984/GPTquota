@@ -12,9 +12,10 @@ MIME = 'text/html;profile=mcp-app'
 PANEL = (HERE / 'panel.html').read_text(encoding='utf-8')
 METER = Dashboard(online='--truesota' in sys.argv[1:])
 RESOURCE = {'uri': URI, 'name': 'Token Lens', 'mimeType': MIME}
-INFO = {'name': 'token-lens', 'version': '1.1.3', 'title': 'Token Lens'}
+INFO = {'name': 'token-lens', 'version': '1.2.0', 'title': 'Token Lens'}
 OPTIONS = {'type': 'object', 'properties': {'chat': {'type': 'string', 'maxLength': 16},
-           'source': {'type':'string','enum':['auto','local','cc']}}, 'additionalProperties': False}
+           'source': {'type':'string','enum':['auto','local','cc']},
+           'force': {'type': 'boolean'}}, 'additionalProperties': False}
 READ_ONLY = {'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False, 'idempotentHint': True}
 TOOLS = [dict(name='usage_panel', title='Token Lens', description='本机 Token 用量与美元估值',
               inputSchema=OPTIONS, annotations=READ_ONLY,
@@ -41,7 +42,7 @@ def dispatch(method, params):
             'ui': {'prefersBorder': False, 'csp': {'connectDomains': [], 'resourceDomains': []}}})]}
     if method == 'tools/call' and params.get('name') in ('usage_panel', 'usage_refresh'):
         args = params.get('arguments') or {}
-        data = METER.snapshot(args.get('chat', ''), args.get('source','auto'))
+        data = METER.snapshot(args.get('chat', ''), args.get('source','auto'), bool(args.get('force', False)))
         return {'content': [], 'structuredContent': data}
     raise LookupError
 
