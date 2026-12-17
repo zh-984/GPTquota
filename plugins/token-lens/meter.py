@@ -7,8 +7,14 @@ import os
 import re
 from hashlib import sha256
 from decimal import Decimal
+try:
+    from compression import zstd as _stdlib_zstd
+except ImportError:
+    _stdlib_zstd = None
 
 TZ = timezone(timedelta(hours=8))
+WINDOW_DAYS = 31
+CHAT_LIMIT = 30
 ROOT = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'sessions'
 # Standard USD per million: input, cache read, cache write (30 min), output.
 # https://developers.openai.com/api/docs/pricing (2026-12-13)
@@ -61,28 +67,42 @@ class Rollout:
         self.hidden = False
         self.parent = None
 
+    def _ingest(self, line):
+        try:
+            row = metadata(line)
+        except (KeyError, ValueError, TypeError, AttributeError, RecursionError, OverflowError):
+            return
+        if row and row[0] == 'meta':
+            _, self.hidden, self.project, self.parent = row
+        elif row:
+            self.records.append(row)
+
     def update(self, path):
         stat = path.stat()
         if (self.size, self.mtime) == (stat.st_size, stat.st_mtime_ns):
             return
-        if stat.st_size <= self.size or self.offset < 0:
+        compressed = path.name.endswith('.zst')
+        if compressed or stat.st_size <= self.size or self.offset < 0:
             self.__init__()
             self.offset = 0
-        with path.open('rb') as stream:
-            stream.seek(self.offset)
-            while True:
-                line = stream.readline()
-                if not line.endswith(b'\n'):
-                    break  # Retry the last partial write on the next refresh.
-                self.offset = stream.tell()
-                try:
-                    row = metadata(line)
-                except (KeyError, ValueError, TypeError, AttributeError, RecursionError, OverflowError):
-                    continue
-                if row and row[0] == 'meta':
-                    _, self.hidden, self.project, self.parent = row
-                elif row:
-                    self.records.append(row)
+        if compressed:
+            if _stdlib_zstd is None:
+                raise OSError('zstd unsupported on this Python version')
+            try:
+                with _stdlib_zstd.open(path, 'rb') as stream:
+                    for line in stream:
+                        self._ingest(line)
+            except _stdlib_zstd.ZstdError as err:
+                raise OSError('corrupt zstd rollout') from err
+        else:
+            with path.open('rb') as stream:
+                stream.seek(self.offset)
+                while True:
+                    line = stream.readline()
+                    if not line.endswith(b'\n'):
+                        break  # Retry the last partial write on the next refresh.
+                    self.offset = stream.tell()
+                    self._ingest(line)
         self.size, self.mtime = stat.st_size, stat.st_mtime_ns
 
 
@@ -90,6 +110,7 @@ def calls(events):
     high = ZERO
     model = 'unknown'
     turn = 0
+    seen = set()
     for kind, stamp, val in sorted(events, key=lambda x: x[1]):
         if kind == 'turn':
             turn += 1
@@ -98,6 +119,11 @@ def calls(events):
             model = val
         elif kind == 'count':
             total, last = val
+            if (stamp, total) in seen:
+                continue
+            seen.add((stamp, total))
+            if total == last and high[-1] and total != high:
+                high = ZERO
             if total[-1] <= high[-1]:
                 continue
             delta = tuple(max(0, a-b) for a,b in zip(total, high))
@@ -142,6 +168,50 @@ def summary(rows):
                 source='local', requests=sum(1 for r in rows if r[0]))
 
 
+def walk_rollouts(root, cutoff_ts):
+    if not root.is_dir():
+        return [], 0
+    stack = [root]
+    found = []
+    skipped = 0
+    while stack:
+        folder = stack.pop()
+        try:
+            with os.scandir(folder) as entries:
+                items = list(entries)
+        except OSError:
+            skipped += 1
+            continue
+        for entry in items:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    is_junc = getattr(entry, 'is_junction', None)
+                    if not (is_junc and is_junc()):
+                        stack.append(Path(entry.path))
+                    continue
+                name = entry.name
+                if not (name.startswith('rollout-') and (name.endswith('.jsonl') or name.endswith('.jsonl.zst'))):
+                    continue
+                match = ID.match(name)
+                if not match:
+                    continue
+                path = Path(entry.path)
+                if entry.is_symlink():
+                    real = path.resolve(strict=True)
+                    if not real.is_relative_to(root):
+                        continue
+                    mtime = real.stat().st_mtime
+                else:
+                    real = path
+                    mtime = entry.stat(follow_symlinks=False).st_mtime
+                if mtime < cutoff_ts:
+                    continue
+                found.append((real, match[1]))
+            except (OSError, RuntimeError):
+                skipped += 1
+    return found, skipped
+
+
 class Meter:
     def __init__(self, root=ROOT):
         self.root = root.resolve()
@@ -150,51 +220,55 @@ class Meter:
     def snapshot(self, selected=''):
         now = datetime.now(TZ)
         today = now.date()
+        cutoff_day = today - timedelta(days=WINDOW_DAYS - 1)
+        cutoff_ts = datetime.combine(cutoff_day, datetime.min.time(), TZ).timestamp()
+        candidates, skipped = walk_rollouts(self.root, cutoff_ts - 86400)
         groups, names, seen, parents, helpers = defaultdict(list), {}, set(), {}, set()
-        skipped = 0
-        for path in self.root.rglob('rollout-*.jsonl'):
-            match = ID.match(path.name)
-            if not match:
+        for real, thread_id in candidates:
+            if real in seen:
                 continue
             try:
-                real = path.resolve(strict=True)
-                if real in seen or not real.is_relative_to(self.root):
-                    continue
                 seen.add(real)
                 part = self.files.setdefault(real, Rollout())
                 part.update(real)
             except (OSError, RuntimeError):
                 skipped += 1
                 continue
-            key = sha256(match[1].encode()).hexdigest()[:16]
+            key = sha256(thread_id.encode()).hexdigest()[:16]
             groups[key].extend(part.records)
-            names[key] = part.project or '本地聊天'
+            names[key] = part.project or names.get(key) or '本地聊天'
             if part.hidden:
                 helpers.add(key)
                 if isinstance(part.parent, str):
                     parents[key] = sha256(part.parent.encode()).hexdigest()[:16]
         self.files = {path: obj for path, obj in self.files.items() if path in seen}
         by_chat = {key: list(calls(rows)) for key, rows in groups.items()}
-        recent = sorted((k for k in by_chat if k not in helpers and any(r[0] for r in by_chat[k])),
-                        key=lambda k: max(r[0] for r in by_chat[k] if r[0]), reverse=True)
-        options = [dict(id=k, name=names[k], seen=by_chat[k][-1][0].strftime('%m/%d %H:%M')) for k in recent]
+        active = {}
+        for k, items in by_chat.items():
+            if k in helpers:
+                continue
+            stamps = [r[0] for r in items if r[0] and cutoff_day <= r[0].date() <= today]
+            if stamps:
+                active[k] = max(stamps)
+        recent = sorted(active, key=active.get, reverse=True)[:CHAT_LIMIT]
+        options = [dict(id=k, name=names[k], seen=active[k].strftime('%m/%d %H:%M')) for k in recent]
         chosen = selected if selected in recent else next(iter(recent), '')
         own = by_chat.get(chosen, [])
-        starts = [s for kind,s,_ in groups.get(chosen,[]) if kind == 'turn']
+        starts = [s for kind, s, _ in groups.get(chosen, []) if kind == 'turn' and s.date() <= today]
         start = max(starts) if starts else None
-        rows = list(own)
+        rows = [r for r in own if r[0] and cutoff_day <= r[0].date() <= today]
         for key in helpers:
             root, visited = key, set()
             while root in parents and root not in visited:
                 visited.add(root)
                 root = parents[root]
             if root == chosen:
-                rows.extend(by_chat.get(key,[]))
-        dated = [r for items in by_chat.values() for r in items if r[0] and r[0].date() <= today]
+                rows.extend(r for r in by_chat.get(key, []) if r[0] and cutoff_day <= r[0].date() <= today)
+        dated = [r for items in by_chat.values() for r in items if r[0] and cutoff_day <= r[0].date() <= today]
         periods = {'today': today, 'week': today - timedelta(days=6), 'month': today.replace(day=1)}
-        views = {k: summary(r for r in dated if r[0].date() >= start) for k, start in periods.items()}
-        views.update(chat=summary(rows), turn=summary([r for r in rows if r[0] and start and r[0]>=start]))
+        views = {k: summary(r for r in dated if r[0].date() >= day) for k, day in periods.items()}
+        views.update(chat=summary(rows), turn=summary([r for r in rows if start and r[0] >= start]))
         return dict(chats=options, selected=chosen, views=views, skipped=skipped,
                     at=now.strftime('%H:%M:%S'), rates=RATES,
                     turnStart=int(start.timestamp()) if start else None,
-                    last=max(r[0] for r in rows if r[0]).strftime('%m/%d %H:%M:%S') if any(r[0] for r in rows) else '')
+                    last=max(r[0] for r in rows).strftime('%m/%d %H:%M:%S') if rows else '')

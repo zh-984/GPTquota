@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-from meter import TZ, Meter
+from meter import TZ, WINDOW_DAYS, Meter
 from quota import QuotaCache, current_target, local_target
 
 DB = Path.home() / '.cc-switch' / 'cc-switch.db'
@@ -55,17 +55,17 @@ def aggregate(rows):
 
 
 def apply_ledger(db, snapshot, today):
-    start = min(today-timedelta(days=6), today.replace(day=1))
+    cutoff = today - timedelta(days=WINDOW_DAYS - 1)
     at = lambda d: int(datetime.combine(d, datetime.min.time(), TZ).timestamp())
     rows = db.execute('''SELECT created_at, session_id, model, pricing_model, input_tokens,
         cache_read_tokens, cache_creation_tokens, output_tokens, input_token_semantics,
         input_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, output_cost_usd,
-        total_cost_usd FROM proxy_request_logs WHERE app_type='codex' AND created_at < ?
-        AND (created_at >= ? OR session_id IS NOT NULL)''', (at(today+timedelta(days=1)),at(start))).fetchall()
+        total_cost_usd FROM proxy_request_logs WHERE app_type='codex' AND created_at >= ?
+        AND created_at < ?''', (at(cutoff), at(today+timedelta(days=1)))).fetchall()
     views = snapshot['views']
     for key, day in [('today', today), ('week', today-timedelta(days=6)), ('month',today.replace(day=1))]:
-        cutoff = at(day)
-        view = aggregate(r for r in rows if r['created_at'] >= cutoff)
+        since = at(day)
+        view = aggregate(r for r in rows if r['created_at'] >= since)
         if view:
             views[key] = view
     if snapshot['selected']:

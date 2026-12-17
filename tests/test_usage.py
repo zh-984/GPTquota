@@ -1,5 +1,5 @@
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 import sqlite3
@@ -154,7 +154,7 @@ class QuotaTests(unittest.TestCase):
             self.assertIsNone(cache._data)
 
     def test_mcp_dispatch_passes_source_and_force(self):
-        self.assertEqual(lens.INFO['version'], '1.3.0')
+        self.assertEqual(lens.INFO['version'], '1.3.1')
         with patch.object(lens.METER, 'snapshot', return_value={'ok': True}) as mocked_snap:
             res = lens.dispatch('tools/call', {'name': 'usage_refresh', 'arguments': {'chat': 'abc', 'source': 'local', 'force': True}})
         self.assertEqual(res['structuredContent'], {'ok': True})
@@ -239,6 +239,26 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(views['chat']['usd'], 1.84)
         self.assertEqual(views['month']['usd'], 2.76)
         self.assertEqual(aggregate([])['tokens'], 0)
+
+    def test_ledger_only_loads_last_31_days_including_full_31_day_month(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.execute('''create table proxy_request_logs (created_at,session_id,model,pricing_model,
+            input_tokens,cache_read_tokens,cache_creation_tokens,output_tokens,input_token_semantics,
+            input_cost_usd,cache_read_cost_usd,cache_creation_cost_usd,output_cost_usd,total_cost_usd,app_type)''')
+        today = date(2026, 12, 31)
+        dec1_ts = int(datetime(2026, 12, 1, 0, 0, tzinfo=TZ).timestamp())
+        nov30_ts = int(datetime(2026, 11, 30, 23, 59, tzinfo=TZ).timestamp())
+        for ts in (nov30_ts, dec1_ts):
+            db.execute('''insert into proxy_request_logs values (?,?,'gpt-6.3-astra',null,100,0,0,10,1,
+                '0.10','0','0','0.05','0.15','codex')''', (ts, 'codex_keep'))
+        snap = {'views': {'today': {}, 'week': {}, 'month': {}, 'chat': {}, 'turn': {}},
+                'selected': sha256(b'keep').hexdigest()[:16]}
+        apply_ledger(db, snap, today)
+        self.assertEqual(snap['views']['month']['tokens'], 110)
+        self.assertEqual(snap['views']['chat']['tokens'], 110)
+        self.assertEqual(snap['views']['chat']['usd'], 0.15)
 
 
 if __name__ == '__main__':

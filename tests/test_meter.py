@@ -1,6 +1,7 @@
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -8,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'plugins'/'token-lens'))
-from meter import Meter, TZ, amounts, calls, summary
+from meter import Meter, TZ, _stdlib_zstd, amounts, calls, summary
 from ledger import Dashboard
 
 MAIN = '00000000-0000-0000-0000-000000000001'
@@ -203,6 +204,114 @@ class LocalMeterTests(unittest.TestCase):
                     snap_local = dash.snapshot(source='local', force=True)
                 self.assertEqual(snap_local['billingSource'], 'local')
                 self.assertEqual(mocked_fetch.call_args[0][0]['key'], 'native-key')
+
+    def test_window_skips_stale_files_dedups_cross_month_and_caps_chats_at_30(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            sub = root / '2026' / '10'
+            sub.mkdir(parents=True)
+            now = datetime.now(TZ)
+            old_ts = (now - timedelta(days=40)).isoformat()
+            cur_ts = now.isoformat()
+
+            stale_id = '00000000-0000-0000-0000-000000000099'
+            stale_path = sub / f'rollout-2026-10-01T00-00-00-{stale_id}.jsonl'
+            stale_path.write_text('{bad json', encoding='utf-8')
+            old_mtime = (now - timedelta(days=40)).timestamp()
+            os.utime(stale_path, (old_mtime, old_mtime))
+
+            cross_id = '00000000-0000-0000-0000-000000000088'
+            cross_path = root / f'rollout-2026-10-02T00-00-00-{cross_id}.jsonl'
+            def ev(ts, kind, payload):
+                return json.dumps(dict(type=kind, timestamp=ts, payload=payload)) + '\n'
+            u_old = dict(input_tokens=5000, cached_input_tokens=0, output_tokens=500, total_tokens=5500)
+            u_new = dict(input_tokens=6000, cached_input_tokens=0, output_tokens=600, total_tokens=6600)
+            cross_path.write_text(
+                ev(old_ts, 'session_meta', dict(id=cross_id, cwd='cross-proj', thread_source='user')) +
+                ev(old_ts, 'event_msg', dict(type='task_started')) +
+                ev(old_ts, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(old_ts, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u_old, last_token_usage=u_old))) +
+                ev(cur_ts, 'event_msg', dict(type='task_started')) +
+                ev(cur_ts, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(cur_ts, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u_new, last_token_usage=dict(input_tokens=1000, cached_input_tokens=0, output_tokens=100, total_tokens=1100)))),
+                encoding='utf-8',
+            )
+
+            for i in range(1, 35):
+                cid = f'00000000-0000-0000-0000-{i:012d}'
+                ts = (now - timedelta(minutes=i)).isoformat()
+                p = root / f'rollout-2026-12-18T00-00-00-{cid}.jsonl'
+                u = dict(input_tokens=100, cached_input_tokens=0, output_tokens=10, total_tokens=110)
+                p.write_text(
+                    ev(ts, 'session_meta', dict(id=cid, cwd=f'proj-{i:02d}', thread_source='user')) +
+                    ev(ts, 'event_msg', dict(type='task_started')) +
+                    ev(ts, 'turn_context', dict(model='gpt-6.3-astra')) +
+                    ev(ts, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u, last_token_usage=u))),
+                    encoding='utf-8',
+                )
+
+            meter = Meter(root)
+            snap = meter.snapshot()
+            self.assertEqual(snap['skipped'], 0)
+            self.assertEqual(len(snap['files'] if 'files' in snap else meter.files), 35)
+            self.assertNotIn(stale_path.resolve(), meter.files)
+            self.assertEqual(len(snap['chats']), 30)
+            self.assertEqual(snap['chats'][0]['name'], 'cross-proj')
+            self.assertEqual(snap['chats'][1]['name'], 'proj-01')
+            self.assertEqual(snap['chats'][-1]['name'], 'proj-29')
+            self.assertEqual(snap['views']['chat']['tokens'], 1100)
+            self.assertEqual(snap['views']['today']['tokens'], 1100 + 34 * 110)
+
+    def test_zst_rollout_and_counter_reset_are_counted_without_losing_dedup(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            now = datetime.now(TZ)
+            def ev(ts, kind, payload):
+                return json.dumps(dict(type=kind, timestamp=ts, payload=payload)) + '\n'
+            t1 = (now - timedelta(minutes=10)).isoformat()
+            t2 = (now - timedelta(minutes=5)).isoformat()
+            t3 = (now - timedelta(minutes=4)).isoformat()
+            u1 = dict(input_tokens=1000, cached_input_tokens=0, output_tokens=100, total_tokens=1100)
+            u2 = dict(input_tokens=300, cached_input_tokens=0, output_tokens=30, total_tokens=330)
+            u3 = dict(input_tokens=800, cached_input_tokens=200, output_tokens=80, total_tokens=880)
+            u3_last = dict(input_tokens=500, cached_input_tokens=200, output_tokens=50, total_tokens=550)
+
+            p1_raw = (
+                ev(t1, 'session_meta', dict(id=MAIN, cwd='zst-proj', thread_source='user')) +
+                ev(t1, 'event_msg', dict(type='task_started')) +
+                ev(t1, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t1, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u1, last_token_usage=u1)))
+            ).encode('utf-8')
+            p2_raw = (
+                ev(t2, 'session_meta', dict(id=MAIN, cwd='zst-proj', thread_source='user')) +
+                ev(t2, 'event_msg', dict(type='task_started')) +
+                ev(t2, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t2, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u2, last_token_usage=u2))) +
+                ev(t3, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u3, last_token_usage=u3_last)))
+            ).encode('utf-8')
+
+            if _stdlib_zstd is not None:
+                p1 = root / f'rollout-2026-12-06T00-19-04-{MAIN}.jsonl.zst'
+                with _stdlib_zstd.open(p1, 'wb') as f:
+                    f.write(p1_raw)
+                p2 = root / f'rollout-2026-12-06T00-19-37-{MAIN}_{HELPER}.jsonl'
+                p2.write_bytes(p2_raw)
+                bad = root / f'rollout-2026-12-06T00-20-00-{HELPER}.jsonl.zst'
+                bad.write_bytes(b'not-zstd')
+
+                snap = Meter(root).snapshot()
+                self.assertEqual(snap['skipped'], 1)
+                self.assertEqual(snap['views']['today']['tokens'], 1980)
+                self.assertEqual(snap['views']['today']['unknown'], 0)
+                self.assertEqual(snap['views']['today']['requests'], 3)
+                self.assertEqual(snap['chats'][0]['name'], 'zst-proj')
+
+            # Unsupported Python fallback increments skipped cleanly.
+            p_plain_zst = root / f'rollout-2026-12-06T00-21-00-{MAIN}.jsonl.zst'
+            p_plain_zst.write_bytes(b'placeholder')
+            with patch('meter._stdlib_zstd', None):
+                snap_unsup = Meter(root).snapshot()
+                self.assertGreaterEqual(snap_unsup['skipped'], 1)
 
 
 if __name__=='__main__':
