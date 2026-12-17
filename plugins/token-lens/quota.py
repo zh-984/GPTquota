@@ -36,7 +36,7 @@ def balance(payload):
     if payload.get('mode') != 'quota_limited' or quota.get('unit') != 'USD':
         raise ValueError('No USD quota')
     limit, used, left = (number(quota[k]) for k in ('limit','used','remaining'))
-    if limit <= 0 or used < 0 or left > limit or not payload.get('isValid', True) and left > 0:
+    if limit <= 0 or used < 0 or left > limit or (not payload.get('isValid', True) and left > 0):
         raise ValueError('Inactive quota')
     result = dict(limit=float(limit), used=float(used), remaining=float(left),
                   percent=float(min(100, 100 * used / limit)), at=datetime.now(TZ).strftime('%H:%M:%S'))
@@ -56,7 +56,7 @@ def balance(payload):
 
 def fetch(key):
     # Fixed HTTPS origin, verified certificates, no redirects or key-bearing URLs.
-    conn = http.client.HTTPSConnection('true-sota.com', timeout=6)
+    conn = http.client.HTTPSConnection('true-sota.com', timeout=15)
     try:
         conn.request('GET', '/v1/usage', headers={'Authorization': 'Bearer ' + key, 'Accept':'application/json'})
         response = conn.getresponse()
@@ -104,4 +104,4 @@ class QuotaCache:
                 self._data = dict(self._data, state='stale')
             else:
                 self._data = {'state':'error'}
-            self._next = monotonic() + 60
+            self._next = monotonic() + (60 if data else 20)

@@ -52,7 +52,7 @@ let view='today', data=null, choice='', optionsKey='', busy=false, again=false;
 function renderBalance(q){
  $('balanceInfo').hidden=!['ready','stale'].includes(q.state);
  const states={loading:'正在查询',unavailable:'当前服务商不支持或未连接',offline:'未启用余额查询',error:'查询失败，稍后重试'};
- text('balanceStatus',states[q.state]||((q.state==='stale'?'上次成功 ':'更新于 ')+q.at));
+ text('balanceStatus',states[q.state]||((q.state==='stale'?'重试中 · 上次成功 ':'更新于 ')+q.at));
  if($('balanceInfo').hidden)return;
  text('left',usd(q.remaining)); text('spent',`已用 ${usd(q.used)} · ${q.percent.toFixed(1)}%`);
  text('cap',`总额 ${usd(q.limit)}`);$('usedBar').value=q.percent;$('usedBar').classList.toggle('low',q.percent>=85);

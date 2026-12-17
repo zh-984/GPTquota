@@ -44,9 +44,14 @@ class QuotaTests(unittest.TestCase):
                 cache._read(*thread.call_args.kwargs['args'])
             self.assertEqual(cache.get('first')['state'], 'ready')
             self.assertEqual(thread.call_count, 1)
-            with patch('quota.fetch', side_effect=OSError):
+            with patch('quota.fetch', side_effect=OSError), patch('quota.monotonic',return_value=100):
                 cache._read(*thread.call_args.kwargs['args'])
-            self.assertEqual(cache.get('first')['state'], 'stale')
+            with patch('quota.monotonic',return_value=110):
+                self.assertEqual(cache.get('first')['state'], 'stale')
+                self.assertEqual(thread.call_count, 1)
+            with patch('quota.monotonic',return_value=121):
+                self.assertEqual(cache.get('first')['remaining'], 80)
+                self.assertEqual(thread.call_count, 2)
             self.assertNotIn('remaining', cache.get('second'))
             self.assertNotIn('remaining', cache.get(None))
 
