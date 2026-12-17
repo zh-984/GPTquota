@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+*.db*
+*.sqlite*
+*.jsonl
+*.log
+*.bak
+settings.json
+auth.json
+config.toml
+.pytest_cache/
+build/
+dist/
+*.zip

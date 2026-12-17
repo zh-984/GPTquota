@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "token-lens": {
+      "command": "python",
+      "args": ["-I", "-B", "-X", "utf8", "${PLUGIN_ROOT}/lens.py"]
+    }
+  }
+}

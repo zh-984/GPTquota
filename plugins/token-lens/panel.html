@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Token Lens · 用量与费用</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#1b2528;--muted:#606e74;--line:#e5e9e9;--soft:#f3f5f5;--green:#04755f;--mint:#169b80;--blue:#5b82d5;--warm:#e29b42;--rose:#be6e9b}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1d1f;--ink:#ecf0f1;--muted:#a6b1b4;--line:#35393c;--soft:#282b2e;--green:#65d7b9;--mint:#41b59a;--blue:#779eea}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 'Segoe UI','Microsoft YaHei UI',sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:740px;margin:auto;padding:22px 24px 24px}header,.flex,nav,button{display:flex;align-items:center}h1{font-size:17px;font-weight:650;margin:0;display:flex;gap:9px;align-items:center}h1 svg{color:var(--green)}header{gap:6px}#sync{margin-left:auto;color:var(--muted);font-size:12px}#sync.live:before{content:'';display:inline-block;background:var(--mint);width:7px;height:7px;border-radius:50%;margin-right:6px}
+button,select{font:inherit;color:inherit;cursor:pointer}button{border:0;background:none;justify-content:center;padding:7px;border-radius:6px;color:var(--muted)}button:hover{background:var(--soft);color:var(--ink)}button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--green)}button:disabled{opacity:.5}svg{display:block;flex-shrink:0}#refresh{width:30px;height:30px}
+nav{margin:19px 0 14px;gap:2px;background:var(--soft);padding:3px;border-radius:8px}nav button{flex:1;padding:6px 1px;font-size:13px;white-space:nowrap;border:1px solid transparent}nav [aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px #0001;border-color:var(--line);font-weight:600}
+select{width:100%;height:34px;background:var(--bg);border-radius:6px;border:1px solid var(--line);padding:3px 9px;text-overflow:ellipsis;font-size:13px}#scope{min-height:34px;color:var(--muted);font-size:13px;line-height:34px}
+.metrics{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;margin:24px 0 15px}.metrics span{display:block;color:var(--muted);font-size:13px}.metrics strong{display:block;font-size:29px;line-height:1.3;font-weight:610;overflow-wrap:anywhere;margin-top:4px}#dollars{color:var(--green)}
+#bar{display:flex;gap:2px;height:9px;border-radius:3px;overflow:hidden;background:var(--soft)}#bar i{min-width:3px}h2{margin:0;font-size:14px;font-weight:620}section{margin-top:24px}.flex{justify-content:space-between;gap:5px}.small,footer,details{font-size:12px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{padding:9px 0;text-align:right;font-weight:400}thead{color:var(--muted);font-size:12px}td:first-child,th:first-child{text-align:left}td:first-child{overflow-wrap:anywhere}td{border-top:1px solid var(--line)}td+td{white-space:nowrap;padding-left:6px}td i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:7px}footer{border-top:1px solid var(--line);margin-top:19px;padding-top:14px;line-height:1.8}details{margin-top:9px}summary{cursor:pointer}details p{margin-bottom:0}#warning,#error{color:var(--muted);font-size:13px;overflow-wrap:anywhere;margin-top:10px}#warning:empty,#error:empty{display:none}#error{color:var(--warm)}[hidden]{display:none!important}
+@media(max-width:430px){main{padding:16px}.metrics strong{font-size:23px}.metrics{gap:7px}table{font-size:12px}nav button{font-size:12px}}@media(max-width:330px){main{padding:10px}.metrics strong{font-size:19px}#sync{font-size:11px}td i{margin-right:3px;width:6px}td+td{padding-left:3px}nav button{font-size:11px}h1{font-size:15px}}
+#quota{border-block:1px solid var(--line);margin:15px 0;padding:15px 0}
+#quota .flex{flex-wrap:wrap}#quota strong{font-size:27px;font-weight:620;color:var(--green)}
+#balanceRow{margin-top:8px;align-items:baseline}#leftTokens{font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+progress{display:block;width:100%;height:9px;border:none;border-radius:4px;overflow:hidden;margin:10px 0 6px;accent-color:var(--mint)}
+progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--mint)}
+progress.low::-webkit-progress-value{background:var(--warm)}#basis,#charged{margin-top:7px;font-size:12px;color:var(--muted)}
+#balanceStatus{font-size:12px;color:var(--muted)}#source{font-size:12px;color:var(--muted);margin-top:9px}
+.metrics{margin-top:14px}#scope{line-height:1.5;min-height:0}#quota h2{font-size:14px}
+</style></head>
+<body><main>
+<header><h1><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>Token Lens</h1><span id="sync" role="status">正在读取</span><button id="refresh" title="刷新用量" aria-label="刷新用量"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button></header>
+<section id="quota" aria-label="当前 API Key 额度">
+<div class="flex"><h2>API 额度 · TrueSOTA</h2><span id="balanceStatus">正在读取</span></div>
+<div id="balanceInfo" hidden>
+<div class="flex" id="balanceRow"><span>剩余 <strong id="left"></strong></span><span id="leftTokens"></span></div>
+<progress id="usedBar" max="100" value="0" aria-label="已用比例"></progress>
+<div class="flex small"><span id="spent"></span><span id="cap"></span></div>
+<div id="charged"></div><div id="basis"></div></div></section>
+<nav aria-label="统计范围"><button data-key="chat">聊天</button><button data-key="turn">最近一轮</button><button data-key="today" aria-pressed="true">今天</button><button data-key="week">近 7 天</button><button data-key="month">本月</button></nav>
+<select id="chats" aria-label="选择聊天"><option>最近活动的聊天</option></select><div id="scope" hidden>本机全部聊天 · 北京时间</div>
+<div id="error" role="alert"></div><div id="source"></div>
+<div class="metrics"><div><span>Token 总量</span><strong id="total">…</strong></div><div><span id="dlabel">估算费用 · USD</span><strong id="dollars">…</strong></div></div>
+<div id="bar" aria-label="各类型 Token 占比"></div><div id="warning"></div>
+<section><div class="flex"><h2>用量明细</h2><span class="small" id="hit"></span></div>
+<table><thead><tr><th>类型</th><th>Tokens</th><th>USD</th></tr></thead><tbody id="parts"></tbody></table></section>
+<section><h2>按模型</h2><table><thead><tr><th>模型</th><th>Tokens</th><th>USD</th></tr></thead><tbody id="models"></tbody></table></section>
+<footer><span id="stamp"></span><span id="note"></span>
+<details><summary>计价依据</summary><p id="explain"></p><div id="rates"></div></details></footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), text = (id,s) => {$(id).textContent=s};
+const fmt=n=>n.toLocaleString('en-US'), usd=n=>'$'+n.toFixed(n>0&&n<.01?4:2);
+const colors=['var(--mint)','var(--blue)','var(--rose)','var(--warm)'];
+let view='today', data=null, choice='', optionsKey='', busy=false, again=false;
+function renderBalance(q){
+ $('balanceInfo').hidden=!['ready','stale'].includes(q.state);
+ const states={loading:'正在查询',unavailable:'当前服务商不支持或未连接',offline:'未启用余额查询',error:'查询失败，稍后重试'};
+ text('balanceStatus',states[q.state]||((q.state==='stale'?'上次成功 ':'更新于 ')+q.at));
+ if($('balanceInfo').hidden)return;
+ text('left',usd(q.remaining)); text('spent',`已用 ${usd(q.used)} · ${q.percent.toFixed(1)}%`);
+ text('cap',`总额 ${usd(q.limit)}`);$('usedBar').value=q.percent;$('usedBar').classList.toggle('low',q.percent>=85);
+ text('leftTokens',q.estimate==null?'':`约 ${fmt(q.estimate)} Tokens`);
+ text('charged',q.today?`服务商今日扣费 ${usd(q.today.usd)} · ${fmt(q.today.tokens)} Tokens`:'');
+ text('basis',q.estimate==null?'暂无可用的 Token 单价':`按${q.basis==='today'?'今日':'历史'}混合均价折算，实际可用量随模型与缓存变化。`);
+}
+function line(id,label,n,amt,color){
+ const tr=$(id).insertRow(), left=tr.insertCell();
+ if(color){const dot=document.createElement('i'); dot.style.backgroundColor=color; left.append(dot)}
+ left.append(document.createTextNode(label));tr.insertCell().textContent=fmt(n);tr.insertCell().textContent=amt;
+}
+function render(){
+ const single=['chat','turn'].includes(view);
+ $('scope').hidden=single; $('chats').hidden=!single;
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(view===b.dataset.key)));
+ if(!data)return;
+ renderBalance(data.quota||{state:'offline'});
+ const key=JSON.stringify(data.chats);
+ if(key!==optionsKey){
+  optionsKey=key;
+  const opts=data.chats.map((c,i)=>new Option(`${i===0?'最近 · ':''}${c.name}   ${c.seen}  ·  ${c.id.slice(0,4)}`,c.id));
+  $('chats').replaceChildren(...(opts.length?opts:[new Option('暂无本地聊天','')]));
+ }
+ $('chats').value=data.selected;
+ const r=data.views[view], some=r.unknown>0;
+ const cc=r.source==='cc';
+ text('scope',cc?'本机 Codex · 北京时间':'本机主聊天 · 北京时间');
+ text('source',cc?`CC Switch · ${fmt(r.requests)} 笔用量记录`:'Codex 日志 · 本地估算');
+ text('note',cc?'CC Switch 记录包含辅助请求，统计范围可能与当前 Key 不同。':'按本机主聊天模型费率估算，非实际扣款。');
+ text('explain',cc?'按 CC Switch 的 Codex 逐笔费用汇总，不再叠加缓存或长上下文系数。历史数据以本机保留的请求明细为准。':'下列为每百万 Token 的美元单价。缓存读写从输入中拆出，推理包含在输出中。');
+ text('total',fmt(r.tokens));text('dlabel',some?'已计价部分 · USD':cc?'记录费用 · USD':'估算费用 · USD');
+ text('dollars',some && r.unknown===r.tokens?'未计价':usd(r.usd));
+ text('warning',[some?`${fmt(r.unknown)} 个 Token 缺少模型或费率，已排除。`:'',data.skipped?`${data.skipped} 份本地记录暂时无法读取。`:'',!r.tokens?'所选范围暂无用量记录。':''].filter(Boolean).join(' '));
+ text('stamp',single && data.last?`最近记录 ${data.last} · `:'');
+ const [input,cached,write]=r.parts;
+ text('hit',input+cached+write?'缓存命中 '+(100*cached/(input+cached+write)).toFixed(1)+'%':'');
+ for(const id of ['parts','models','bar','rates'])$(id).replaceChildren();
+ r.parts.forEach((n,i)=>{
+  if(!n&&i===2)return;
+  const label=['普通输入','缓存读取','缓存写入','输出'][i];
+  if(n){const seg=document.createElement('i');seg.style.backgroundColor=colors[i];seg.style.flexGrow=n;seg.title=label+' '+fmt(n);$('bar').append(seg)}
+  line('parts',label,n,some||r.exactParts===false?'—':usd(r.costs[i]),colors[i]);
+ });
+ Object.entries(r.models).sort((a,b)=>b[1][0]-a[1][0]).forEach(([model,[n,price,unknown]])=>{
+  line('models',model,n,unknown===n?'未计价':usd(price)+(unknown?'*':''));
+  const rates=data.rates[model];if(cc||!rates)return;
+  const [a,b,c,d]=rates,p=document.createElement('p');p.textContent=`${model}：输入 $${a}，缓存读取 $${b}，输出 $${d}`+(c?`，缓存写入 $${c}`:'');$('rates').append(p);
+ });
+}
+function received(d){
+ if(!d?.views || (choice && d.selected!==choice && d.chats.some(c=>c.id===choice)))return;
+ data=d;text('error','');text('sync',d.at);$('sync').className='live';render();
+}
+const local=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&parent===window;
+const pending=new Map();let seq=0,ready=local;
+function send(msg){parent.postMessage({jsonrpc:'2.0',...msg},'*')}
+function rpc(method,params){return new Promise((resolve,reject)=>{
+ const id=++seq;const timeout=setTimeout(()=>{pending.delete(id);reject(Error('timeout'))},8500);
+ pending.set(id,msg=>{clearTimeout(timeout);if(msg.error)reject(Error('host'));else resolve(msg.result)});send({id,method,params});
+})}
+window.addEventListener('message',e=>{
+ const msg=e.data;if(local||e.source!==parent||msg?.jsonrpc!=='2.0')return;
+ if(msg.method==='ui/notifications/tool-result')received(msg.params?.structuredContent);
+ else if(msg.method==='ui/resource-teardown'){clearInterval(timer);send({id:msg.id,result:{}})}
+ else if(!msg.method&&pending.has(msg.id)){pending.get(msg.id)(msg);pending.delete(msg.id)}
+});
+async function refresh(){
+ if(busy){again=true;return}busy=true;$('refresh').disabled=true;
+ try{
+  if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
+  else if(!ready){
+   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.1.0'},appCapabilities:{},protocolVersion:'2026-01-26'});
+   send({method:'ui/notifications/initialized'});ready=true;again=true;
+  }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
+ }catch{ $('sync').className='';text('sync','未连接');text('error','暂时无法连接本地用量服务，正在重试。') }
+ finally{busy=false;$('refresh').disabled=false;if(again){again=false;refresh()}}
+}
+$('refresh').onclick=refresh;
+$('chats').onchange=e=>{choice=e.target.value;refresh()};
+for(const btn of document.querySelectorAll('nav button'))btn.onclick=()=>{view=btn.dataset.key;render()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+const timer=setInterval(()=>{if(!document.hidden&&!busy)refresh()},5000);refresh();
+</script></body></html>

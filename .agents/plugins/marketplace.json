@@ -1,0 +1,10 @@
+{
+  "name": "local-token-lens",
+  "interface": {"displayName": "本地用量面板"},
+  "plugins": [{
+    "name": "token-lens",
+    "source": {"source": "local", "path": "./plugins/token-lens"},
+    "category": "Productivity",
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"}
+  }]
+}

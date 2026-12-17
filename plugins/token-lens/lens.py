@@ -1,0 +1,66 @@
+"""Read-only app for Codex. All data and HTML are delivered over the local MCP pipe."""
+from pathlib import Path
+import json
+import sys
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from ledger import Dashboard
+
+URI = 'ui://token-lens/usage.html'
+MIME = 'text/html;profile=mcp-app'
+PANEL = (HERE / 'panel.html').read_text(encoding='utf-8')
+METER = Dashboard(online='--truesota' in sys.argv[1:])
+RESOURCE = {'uri': URI, 'name': 'Token Lens', 'mimeType': MIME}
+INFO = {'name': 'token-lens', 'version': '1.1.0', 'title': 'Token Lens'}
+OPTIONS = {'type': 'object', 'properties': {'chat': {'type': 'string', 'maxLength': 16}}, 'additionalProperties': False}
+READ_ONLY = {'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False, 'idempotentHint': True}
+TOOLS = [dict(name='usage_panel', title='Token Lens', description='本机 Token 用量与美元估值',
+              inputSchema=OPTIONS, annotations=READ_ONLY,
+              _meta={'ui': {'resourceUri': URI, 'visibility': ['app']},
+                     'openai/ui': {'entrypoints': [{'type': 'global'}, {'type': 'thread'}]}}),
+         dict(name='usage_refresh', title='刷新用量', description='更新本机用量汇总',
+              inputSchema=OPTIONS, annotations=READ_ONLY, _meta={'ui': {'visibility': ['app']}})]
+
+
+def dispatch(method, params):
+    if method in ('initialize', 'server/discover'):
+        return dict(protocolVersion=params.get('protocolVersion','2025-11-25'), serverInfo=INFO,
+                    capabilities={'tools': {}, 'resources': {}, 'extensions': {'io.modelcontextprotocol/ui': {}}})
+    if method == 'ping':
+        return {}
+    if method == 'tools/list':
+        return {'tools': TOOLS}
+    if method == 'resources/list':
+        return {'resources': [RESOURCE]}
+    if method == 'resources/templates/list':
+        return {'resourceTemplates': []}
+    if method == 'resources/read' and params.get('uri') == URI:
+        return {'contents': [dict(uri=URI, mimeType=MIME, text=PANEL, _meta={
+            'ui': {'prefersBorder': False, 'csp': {'connectDomains': [], 'resourceDomains': []}}})]}
+    if method == 'tools/call' and params.get('name') in ('usage_panel', 'usage_refresh'):
+        data = METER.snapshot((params.get('arguments') or {}).get('chat', ''))
+        return {'content': [], 'structuredContent': data}
+    raise LookupError
+
+
+def serve():
+    for line in sys.stdin.buffer:
+        try:
+            message = json.loads(line)
+            if not isinstance(message, dict) or 'id' not in message:
+                continue
+        except ValueError:
+            continue
+        resp = dict(jsonrpc='2.0', id=message['id'])
+        try:
+            resp['result'] = dispatch(message.get('method'), message.get('params') or {})
+        except LookupError:
+            resp['error'] = {'code': -32601, 'message': 'Unknown method or resource'}
+        except Exception:
+            resp['error'] = {'code': -32603, 'message': 'Local statistics unavailable'}
+        print(json.dumps(resp, ensure_ascii=False, separators=(',', ':')), flush=True)
+
+
+if __name__ == '__main__':
+    serve()

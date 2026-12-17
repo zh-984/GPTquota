@@ -1,0 +1,183 @@
+"""Read only local usage metadata; never return transcript text or paths."""
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import json
+import os
+import re
+from hashlib import sha256
+
+TZ = timezone(timedelta(hours=8))
+ROOT = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'sessions'
+# Standard USD per million: input, cache read, cache write (30 min), output.
+# https://developers.openai.com/api/docs/pricing (2026-12-13)
+RATES = {
+    'gpt-6.3-astra': (8, .40, 10, 40), 'gpt-6.2-astra': (8, .40, 10, 40),
+    'gpt-6.2-sol': (2, .10, 2.5, 10), 'gpt-6.1-sol': (2, .10, 2.5, 10),
+    'gpt-6.1-terra': (1, .05, 1.25, 5), 'gpt-6-astra': (10, 1, 12.5, 50),
+    'gpt-6-sol': (2, .20, 2.5, 10), 'gpt-6-luna': (.1, .01, .125, .5),
+    'gpt-5.5': (5, .50, None, 30), 'gpt-5.4': (2.5, .25, None, 15),
+}
+KEYS = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens', 'total_tokens')
+ZERO = (0,) * len(KEYS)
+ID = re.compile(r'^rollout-.*?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:_|\.)', re.I)
+MARKER = re.compile(rb'"type"\s*:\s*"(session_meta|turn_context|task_started|token_count)"')
+
+
+def counts(obj):
+    if not isinstance(obj, dict):
+        return ZERO
+    return tuple(v if type(v) is int and v >= 0 else 0 for v in (obj.get(k) for k in KEYS))
+
+
+def metadata(line):
+    if not MARKER.search(line[:240]):
+        return
+    obj = json.loads(line)
+    kind, data = obj['type'], obj['payload']
+    if kind == 'session_meta':
+        return ('meta', data.get('thread_source') in ('guardian_review', 'subagent') or
+                isinstance(data.get('source'), dict) and 'subagent' in data['source'],
+                Path(data.get('cwd') or '').name[:36])
+    stamp = datetime.fromisoformat(obj['timestamp'].replace('Z', '+00:00')).astimezone(TZ)
+    if kind == 'turn_context':
+        model = str(data.get('model') or 'unknown').removeprefix('api/')
+        return ('model', stamp, model if re.fullmatch(r'[\w.:-]{1,60}', model) else 'unknown')
+    if kind == 'event_msg' and data.get('type') == 'task_started':
+        return ('turn', stamp, None)
+    if kind == 'event_msg' and data.get('type') == 'token_count':
+        info = data.get('info') or {}
+        total = counts(info.get('total_token_usage'))
+        if total[-1]:
+            return ('count', stamp, (total, counts(info.get('last_token_usage'))))
+
+
+class Rollout:
+    def __init__(self):
+        self.size = self.offset = self.mtime = -1
+        self.records = []
+        self.project = ''
+        self.hidden = False
+
+    def update(self, path):
+        stat = path.stat()
+        if (self.size, self.mtime) == (stat.st_size, stat.st_mtime_ns):
+            return
+        if stat.st_size <= self.size or self.offset < 0:
+            self.__init__()
+            self.offset = 0
+        with path.open('rb') as stream:
+            stream.seek(self.offset)
+            while not self.hidden:
+                line = stream.readline()
+                if not line.endswith(b'\n'):
+                    break  # Retry the last partial write on the next refresh.
+                self.offset = stream.tell()
+                try:
+                    row = metadata(line)
+                except (KeyError, ValueError, TypeError, AttributeError, RecursionError, OverflowError):
+                    continue
+                if row and row[0] == 'meta':
+                    _, self.hidden, self.project = row
+                elif row:
+                    self.records.append(row)
+        self.size, self.mtime = stat.st_size, stat.st_mtime_ns
+
+
+def calls(events):
+    high = ZERO
+    model = 'unknown'
+    turn = 0
+    for kind, stamp, val in sorted(events, key=lambda x: x[1]):
+        if kind == 'turn':
+            turn += 1
+            model = 'unknown'
+        elif kind == 'model':
+            model = val
+        elif kind == 'count':
+            total, last = val
+            if total[-1] <= high[-1]:
+                continue
+            delta = tuple(max(0, a-b) for a,b in zip(total, high))
+            high = total
+            # Do not charge a missing earlier segment at a later turn's rate.
+            if 0 < last[-1] < delta[-1]:
+                yield None, -1, '历史未分段', tuple(max(0, a-b) for a,b in zip(delta, last))
+                delta = last
+            yield stamp, turn, model, delta
+
+
+def amounts(model, usage):
+    inp, cache, write, out, total = usage
+    buckets = (max(0, inp-cache-write), cache, write, out)
+    rates = RATES.get(model)
+    if not rates or inp+out != total or cache+write > inp or (write and rates[2] is None):
+        return buckets, None
+    if inp > 272_000:
+        if not model.startswith('gpt-6'):
+            return buckets, None
+        rates = tuple(r * mult for r, mult in zip(rates, (2, 2, 2, 1.5)))
+    return buckets, [n * (r or 0) / 1e6 for n, r in zip(buckets, rates)]
+
+
+def summary(rows):
+    parts = [0] * 4
+    costs = [0.] * 4
+    models = defaultdict(lambda: [0, 0., 0])
+    skipped = count = 0
+    for stamp, turn, model, usage in rows:
+        units, usd = amounts(model, usage)
+        count += usage[-1]
+        models[model][0] += usage[-1]
+        parts = [a+b for a,b in zip(parts, units)]
+        if usd is None:
+            skipped += usage[-1]
+            models[model][2] += usage[-1]
+        else:
+            models[model][1] += sum(usd)
+            costs = [a+b for a,b in zip(costs, usd)]
+    return dict(tokens=count, parts=parts, costs=costs, usd=sum(costs), unknown=skipped, models=dict(models))
+
+
+class Meter:
+    def __init__(self, root=ROOT):
+        self.root = root.resolve()
+        self.files = {}
+
+    def snapshot(self, selected=''):
+        now = datetime.now(TZ)
+        today = now.date()
+        groups, names, seen = defaultdict(list), {}, set()
+        skipped = 0
+        for path in self.root.rglob('rollout-*.jsonl'):
+            match = ID.match(path.name)
+            if not match:
+                continue
+            try:
+                real = path.resolve(strict=True)
+                if real in seen or not real.is_relative_to(self.root):
+                    continue
+                seen.add(real)
+                part = self.files.setdefault(real, Rollout())
+                part.update(real)
+            except (OSError, RuntimeError):
+                skipped += 1
+                continue
+            if not part.hidden:
+                key = sha256(match[1].encode()).hexdigest()[:16]
+                groups[key].extend(part.records)
+                names[key] = part.project or '本地聊天'
+        self.files = {path: obj for path, obj in self.files.items() if path in seen}
+        by_chat = {key: list(calls(rows)) for key, rows in groups.items()}
+        recent = sorted((k for k in by_chat if by_chat[k]), key=lambda k: by_chat[k][-1][0], reverse=True)
+        options = [dict(id=k, name=names[k], seen=by_chat[k][-1][0].strftime('%m/%d %H:%M')) for k in recent]
+        chosen = selected if selected in recent else next(iter(recent), '')
+        rows = by_chat.get(chosen, [])
+        turn = rows[-1][1] if rows else 0
+        dated = [r for items in by_chat.values() for r in items if r[0] and r[0].date() <= today]
+        periods = {'today': today, 'week': today - timedelta(days=6), 'month': today.replace(day=1)}
+        views = {k: summary(r for r in dated if r[0].date() >= start) for k, start in periods.items()}
+        views.update(chat=summary(rows), turn=summary(r for r in rows if r[1] == turn))
+        return dict(chats=options, selected=chosen, views=views, skipped=skipped,
+                    at=now.strftime('%H:%M:%S'), rates=RATES,
+                    last=rows[-1][0].strftime('%m/%d %H:%M:%S') if rows else '')
