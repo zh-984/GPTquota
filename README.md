@@ -4,11 +4,11 @@
 
 只用 Codex 就能查看本地用量估算。安装了 CC Switch，可以按请求记录对账。通过 CC Switch 使用 TrueSOTA 美元限额 Key，还能查看服务商返回的余额、已用比例和预计剩余 Token。**余额查询是可选功能，目前只支持 TrueSOTA，不适用于所有 API Key 或 ChatGPT 订阅。**
 
-## 界面预览（v1.1.1）
+## 界面预览（v1.1.2）
 
 | 今天：展开用量说明 | 聊天：回看旧会话 |
 | :---: | :---: |
-| <img src="docs/images/today-v1.1.1.png" width="360" alt="浅色面板：已用金额和总额字号加大，底部展开用量说明"> | <img src="docs/images/history-v1.1.1.png" width="360" alt="深色面板：查看旧聊天，底部的用量说明和计价依据均已收起"> |
+| <img src="docs/images/today-v1.1.2.png" width="360" alt="浅色紧凑面板：表格行距收紧，底部展开用量说明"> | <img src="docs/images/history-v1.1.2.png" width="360" alt="深色紧凑面板：查看旧聊天，底部的用量说明和计价依据均已收起"> |
 
 截图使用虚构的项目名和账单数据。**顶部始终显示当前 Key 的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及启用余额查询后的服务商今日扣费和剩余 Token 换算说明。
 
