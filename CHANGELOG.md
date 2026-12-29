@@ -1,5 +1,13 @@
 # 更新记录
 
+## 1.4.0
+
+- 新增「账号登录」模式与周额度监控：顶部模式下拉框扩展为 `API · 本地记录`、`API · CC Switch` 与 `账号登录` 三项；首次打开若检测到 `auth.json` 为 `chatgpt` 且未配置自定义 `model_provider`，自动选为「账号登录」。
+- 实时账号限额查询与日志快照回退：通过本机官方 `codex app-server` 的 `account/rateLimits/read` 只读获取订阅套餐名称（如 ChatGPT Plus / Pro / Team 等）、周额度 / 5 小时额度 / 月额度已用百分比、进度条、北京时间重置时间及 Credits 余额（不读取或返回 `email` / `accountId`）；未登录、离线或读取失败时自动回退至近 31 天本地 rollout 日志中的 `rate_limits` 快照并明确标注「日志快照」与「已过重置时间」，完全不读取 `cc-switch.db`。
+- 账号模式 Token 与参考价值展示：仅统计本机当前 ChatGPT 账号的近 31 天本地日志（自动排除第三方 API 会话与非当前 `accountId` 记录，`accountId` 仅在内存中做哈希比对）；下方五个时间范围照常显示 Token 用量与按模型分布，右侧金额标签调整为「折算价值 · USD」，避免误导订阅用户认为按 Token 实际扣美元。
+- `install.ps1` 向 `lens.py` 传入检测到的 `--codex` 路径以兼容 Appx 安装场景；`AccountQuotaCache` 登出即清旧数据，子进程使用 `CREATE_NO_WINDOW` 避免 Windows 控制台闪烁。
+- 版本号同步更新至 `1.4.0`，修复 2 项午夜跨天边界测试并新增 3 项账号模式单元测试（共 25 项），更新 README 与脱敏演示截图。
+
 ## 1.3.1
 
 - 新增近 31 天统计窗口与 30 条聊天滑窗上限：`meter.py` 改用 `os.scandir` 按修改时间过滤近 31 天日志、跳过并淘汰更早历史；「聊天」下拉列表只展示最近 31 天内按最近聊天时间倒序排列的最多 30 条主聊天，且「聊天」页签仅统计近 31 天内消耗（跨月恢复的老会话会回到顶部并仅计算新消耗，「今天 / 近 7 天 / 本月」仍汇总近 31 天内全部聊天）；`ledger.py` CC Switch SQL 同步取消全表 `session_id` 历史扫描，限定近 31 天查询。

@@ -12,9 +12,10 @@ import lens
 from ledger import aggregate, apply_ledger
 from meter import TZ
 from quota import (
-    AuthError, api88_balance, balance, current_key, current_target, deepseek_balance,
-    detect_target, local_info, local_key, mimo_balance, novita_balance, openrouter_balance,
-    QuotaCache, siliconflow_balance, stepfun_balance, sub2api_balance, trusted_hosts,
+    AccountQuotaCache, AuthError, api88_balance, balance, current_key, current_target, deepseek_balance,
+    detect_target, is_chatgpt_auth, local_info, local_key, mimo_balance, normalize_rate_limits,
+    novita_balance, openrouter_balance, QuotaCache, siliconflow_balance, stepfun_balance,
+    sub2api_balance, trusted_hosts,
 )
 
 
@@ -154,7 +155,7 @@ class QuotaTests(unittest.TestCase):
             self.assertIsNone(cache._data)
 
     def test_mcp_dispatch_passes_source_and_force(self):
-        self.assertEqual(lens.INFO['version'], '1.3.1')
+        self.assertEqual(lens.INFO['version'], '1.4.0')
         with patch.object(lens.METER, 'snapshot', return_value={'ok': True}) as mocked_snap:
             res = lens.dispatch('tools/call', {'name': 'usage_refresh', 'arguments': {'chat': 'abc', 'source': 'local', 'force': True}})
         self.assertEqual(res['structuredContent'], {'ok': True})
@@ -216,6 +217,71 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual(res['state'], 'error')
         self.assertEqual(res['reason'], 'auth')
         self.assertEqual(res['provider'], 'DeepSeek')
+
+    def test_normalize_rate_limits_live_and_log_without_pii(self):
+        live = {
+            'accountId': 'secret-account-id',
+            'ordinaryUsageAllowed': False,
+            'rateLimits': {
+                'limitId': 'other',
+                'planType': 'pro',
+                'primary': {'usedPercent': 1, 'windowDurationMins': 300, 'resetsAt': 1800000000},
+            },
+            'rateLimitsByLimitId': {
+                'codex': {
+                    'limitId': 'codex',
+                    'planType': 'pro',
+                    'primary': {'usedPercent': 88, 'windowDurationMins': 300, 'resetsAt': 1800003600},
+                    'secondary': {'usedPercent': 32, 'windowDurationMins': 10080, 'resetsAt': 1800500000},
+                    'credits': {'hasCredits': True, 'unlimited': False, 'balance': '5.25'},
+                }
+            },
+        }
+        parsed = normalize_rate_limits(live, source='live', now_ts=1800000000)
+        self.assertNotIn('accountId', parsed)
+        self.assertEqual(parsed['provider'], 'ChatGPT Pro')
+        self.assertTrue(parsed['limited'])
+        self.assertEqual([w['label'] for w in parsed['windows']], ['周额度', '5 小时额度'])
+        self.assertEqual((parsed['windows'][0]['used'], parsed['windows'][0]['remaining']), (32.0, 68.0))
+        self.assertEqual(parsed['credits'], {'unlimited': False, 'balance': 5.25})
+
+        log_rl = {
+            'limit_id': 'codex',
+            'plan_type': 'free',
+            'primary': {'used_percent': 100.0, 'window_minutes': 43200, 'resets_at': 1799990000},
+        }
+        log_parsed = normalize_rate_limits(log_rl, source='log', captured_at=1799980000, now_ts=1800000000)
+        self.assertEqual(log_parsed['provider'], 'ChatGPT Free')
+        self.assertEqual(log_parsed['windows'][0]['label'], '月额度')
+        self.assertTrue(log_parsed['windows'][0]['expired'])
+
+    def test_account_quota_cache_ready_stale_signout_and_offline(self):
+        cache = AccountQuotaCache()
+        live = normalize_rate_limits(
+            {'rateLimits': {'planType': 'plus', 'secondary': {'usedPercent': 25, 'windowDurationMins': 10080, 'resetsAt': 1800500000}}},
+            source='live',
+            now_ts=1800000000,
+        )
+        fallback = dict(at=1799990000, data={'plan_type': 'plus', 'secondary': {'used_percent': 20, 'window_minutes': 10080, 'resets_at': 1800500000}})
+        self.assertEqual(cache.get(online=False, fallback=fallback)['state'], 'snapshot')
+        self.assertEqual(cache.get(online=False, fallback=None)['state'], 'offline')
+        with patch('quota.fetch_account_limits', return_value=live), patch('quota.monotonic', return_value=10):
+            res = cache.get(online=True, fallback=fallback, force=True)
+            self.assertEqual(res['state'], 'ready')
+            self.assertEqual(res['windows'][0]['used'], 25.0)
+        with patch('quota.fetch_account_limits', side_effect=OSError('boom')), patch('quota.monotonic', return_value=50):
+            res_stale = cache.get(online=True, fallback=fallback, force=True)
+            self.assertEqual(res_stale['state'], 'stale')
+            self.assertEqual(res_stale['windows'][0]['used'], 25.0)
+        with patch('quota.fetch_account_limits', side_effect=AuthError('not_signed_in')), patch('quota.monotonic', return_value=90):
+            res_out = cache.get(online=True, fallback=fallback, force=True)
+            self.assertEqual(res_out['state'], 'snapshot')
+            self.assertEqual(res_out['reason'], 'not_signed_in')
+            self.assertEqual(res_out['windows'][0]['used'], 20.0)
+            res_none = cache.get(online=True, fallback=None)
+            self.assertEqual(res_none['state'], 'unavailable')
+            self.assertEqual(res_none['reason'], 'not_signed_in')
+        self.assertIn('account', lens.OPTIONS['properties']['source']['enum'])
 
 
 class LedgerTests(unittest.TestCase):

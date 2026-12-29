@@ -8,7 +8,7 @@ import re
 import sqlite3
 
 from meter import TZ, WINDOW_DAYS, Meter
-from quota import QuotaCache, current_target, local_target
+from quota import AccountQuotaCache, QuotaCache, current_target, is_chatgpt_auth, local_target
 
 DB = Path.home() / '.cc-switch' / 'cc-switch.db'
 FIELDS = ('input_cost_usd', 'cache_read_cost_usd', 'cache_creation_cost_usd', 'output_cost_usd')
@@ -78,18 +78,40 @@ def apply_ledger(db, snapshot, today):
 
 
 class Dashboard:
-    def __init__(self, db_path=DB, online=False):
+    def __init__(self, db_path=DB, online=False, codex_exe=None):
         self.meter = Meter()
         self.db_path = db_path
         self.online = online
         self.cache = QuotaCache()
+        self.account_cache = AccountQuotaCache(codex_exe)
 
     def snapshot(self, selected='', source='auto', force=False):
-        if source not in ('local', 'cc', 'auto'):
+        if source not in ('local', 'cc', 'account', 'auto'):
             raise ValueError('Unknown billing source')
-        result = self.meter.snapshot(selected)
         has_cc = self.db_path.is_file()
-        use_cc = source == 'cc' or source == 'auto' and has_cc
+        if source == 'auto':
+            if is_chatgpt_auth():
+                resolved = 'account'
+            elif has_cc:
+                resolved = 'cc'
+            else:
+                resolved = 'local'
+        else:
+            resolved = source
+        if resolved == 'account':
+            quota = self.account_cache.get(online=self.online, fallback=None, force=force)
+            acct_hash = self.account_cache.current_account_hash
+            result = self.meter.snapshot(selected, account_only=True, account_hash=acct_hash)
+            rate_limit = result.pop('rateLimit', None)
+            result['billingSource'] = 'account'
+            result['ccInstalled'] = has_cc
+            result['ccAvailable'] = False
+            result['ccMissingFallback'] = False
+            result['quota'] = self.account_cache.with_fallback(quota, rate_limit)
+            return result
+        result = self.meter.snapshot(selected)
+        result.pop('rateLimit', None)
+        use_cc = resolved == 'cc'
         target, reason = None, None
         if not use_cc:
             if self.online:

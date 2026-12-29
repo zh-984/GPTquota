@@ -211,8 +211,9 @@ class LocalMeterTests(unittest.TestCase):
             sub = root / '2026' / '10'
             sub.mkdir(parents=True)
             now = datetime.now(TZ)
+            day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
             old_ts = (now - timedelta(days=40)).isoformat()
-            cur_ts = now.isoformat()
+            cur_ts = (day_start + timedelta(seconds=60)).isoformat()
 
             stale_id = '00000000-0000-0000-0000-000000000099'
             stale_path = sub / f'rollout-2026-10-01T00-00-00-{stale_id}.jsonl'
@@ -239,7 +240,7 @@ class LocalMeterTests(unittest.TestCase):
 
             for i in range(1, 35):
                 cid = f'00000000-0000-0000-0000-{i:012d}'
-                ts = (now - timedelta(minutes=i)).isoformat()
+                ts = (day_start + timedelta(seconds=60 - i)).isoformat()
                 p = root / f'rollout-2026-12-18T00-00-00-{cid}.jsonl'
                 u = dict(input_tokens=100, cached_input_tokens=0, output_tokens=10, total_tokens=110)
                 p.write_text(
@@ -266,11 +267,12 @@ class LocalMeterTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             now = datetime.now(TZ)
+            day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
             def ev(ts, kind, payload):
                 return json.dumps(dict(type=kind, timestamp=ts, payload=payload)) + '\n'
-            t1 = (now - timedelta(minutes=10)).isoformat()
-            t2 = (now - timedelta(minutes=5)).isoformat()
-            t3 = (now - timedelta(minutes=4)).isoformat()
+            t1 = (day_start + timedelta(seconds=1)).isoformat()
+            t2 = (day_start + timedelta(seconds=5)).isoformat()
+            t3 = (day_start + timedelta(seconds=6)).isoformat()
             u1 = dict(input_tokens=1000, cached_input_tokens=0, output_tokens=100, total_tokens=1100)
             u2 = dict(input_tokens=300, cached_input_tokens=0, output_tokens=30, total_tokens=330)
             u3 = dict(input_tokens=800, cached_input_tokens=200, output_tokens=80, total_tokens=880)
@@ -312,6 +314,111 @@ class LocalMeterTests(unittest.TestCase):
             with patch('meter._stdlib_zstd', None):
                 snap_unsup = Meter(root).snapshot()
                 self.assertGreaterEqual(snap_unsup['skipped'], 1)
+
+    def test_account_mode_reads_rate_limits_without_db_and_auto_detects_chatgpt(self):
+        from hashlib import sha256
+        from quota import AuthError, normalize_rate_limits
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            sessions = root / 'sessions'
+            sessions.mkdir()
+            now = datetime.now(TZ)
+            day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            t1 = (day_start + timedelta(seconds=10)).isoformat()
+            t2 = (day_start + timedelta(seconds=20)).isoformat()
+            t3 = (day_start + timedelta(seconds=30)).isoformat()
+            def ev(ts, kind, payload):
+                return json.dumps(dict(type=kind, timestamp=ts, payload=payload)) + '\n'
+            usage = dict(input_tokens=1000, cached_input_tokens=600, output_tokens=100, total_tokens=1100)
+            api_usage = dict(input_tokens=5000, cached_input_tokens=0, output_tokens=500, total_tokens=5500)
+            other_usage = dict(input_tokens=2000, cached_input_tokens=0, output_tokens=200, total_tokens=2200)
+            rl_codex = dict(
+                limit_id='codex',
+                plan_type='plus',
+                primary=dict(used_percent=92.0, window_minutes=300, resets_at=int((now + timedelta(hours=2)).timestamp())),
+                secondary=dict(used_percent=41.0, window_minutes=10080, resets_at=int((now + timedelta(days=3)).timestamp())),
+                credits=dict(has_credits=True, unlimited=False, balance='12.50'),
+            )
+            rl_other = dict(
+                limit_id='premium',
+                plan_type='plus',
+                primary=dict(used_percent=10.0, window_minutes=300, resets_at=int((now + timedelta(hours=2)).timestamp())),
+            )
+            (sessions / f'rollout-2026-12-30T00-00-00-{MAIN}.jsonl').write_text(
+                ev(t1, 'session_meta', dict(id=MAIN, cwd='acct-proj', thread_source='user', model_provider='openai', creator_account_id='acct-A')) +
+                ev(t1, 'event_msg', dict(type='task_started')) +
+                ev(t1, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t1, 'event_msg', dict(type='token_count', info=dict(total_token_usage=usage, last_token_usage=usage))) +
+                ev(t2, 'event_msg', dict(type='token_count', info=None, rate_limits=rl_codex)) +
+                ev(t3, 'event_msg', dict(type='token_count', info=None, rate_limits=rl_other)),
+                encoding='utf-8',
+            )
+            # Third-party API session must NOT appear in account mode.
+            api_id = '00000000-0000-0000-0000-0000000000a1'
+            (sessions / f'rollout-2026-12-30T00-00-01-{api_id}.jsonl').write_text(
+                ev(t1, 'session_meta', dict(id=api_id, cwd='api-proj', thread_source='user', model_provider='custom')) +
+                ev(t1, 'event_msg', dict(type='task_started')) +
+                ev(t1, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t1, 'event_msg', dict(type='token_count', info=dict(total_token_usage=api_usage, last_token_usage=api_usage))),
+                encoding='utf-8',
+            )
+            # Another ChatGPT account session must be excluded when live accountId is acct-A.
+            other_id = '00000000-0000-0000-0000-0000000000b2'
+            (sessions / f'rollout-2026-12-30T00-00-02-{other_id}.jsonl').write_text(
+                ev(t1, 'session_meta', dict(id=other_id, cwd='other-acct', thread_source='user', model_provider='openai', creator_account_id='acct-B')) +
+                ev(t1, 'event_msg', dict(type='task_started')) +
+                ev(t1, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t1, 'event_msg', dict(type='token_count', info=dict(total_token_usage=other_usage, last_token_usage=other_usage))) +
+                ev(t2, 'event_msg', dict(type='token_count', info=None, rate_limits=rl_codex)),
+                encoding='utf-8',
+            )
+            (root / 'auth.json').write_text(json.dumps({'auth_mode': 'chatgpt'}), encoding='utf-8')
+            existing_db = root / 'cc-switch.db'
+            existing_db.write_bytes(b'')
+            with patch.dict('os.environ', {'CODEX_HOME': str(root)}), \
+                 patch('quota.fetch_account_limits', side_effect=AuthError('not_signed_in')), \
+                 patch('ledger.sqlite3.connect', side_effect=AssertionError('database opened')):
+                dash = Dashboard(existing_db, online=True)
+                dash.meter = Meter(sessions)
+                snap = dash.snapshot(source='auto', force=True)
+                self.assertEqual(snap['billingSource'], 'account')
+                self.assertNotIn('rateLimit', snap)
+                # Third-party API session (5500) excluded; acct-A (1100) + acct-B (2200) seen while signed out.
+                self.assertEqual(snap['views']['today']['tokens'], 3300)
+                q = snap['quota']
+                self.assertEqual(q['state'], 'snapshot')
+                self.assertEqual(q['source'], 'log')
+                self.assertEqual(q['reason'], 'not_signed_in')
+                self.assertEqual(q['provider'], 'ChatGPT Plus')
+                self.assertEqual([w['label'] for w in q['windows']], ['周额度', '5 小时额度'])
+                self.assertEqual(q['windows'][0]['used'], 41.0)
+                self.assertEqual(q['credits'], {'unlimited': False, 'balance': 12.5})
+
+            # When live RPC reports accountId='acct-A', exclude acct-B and third-party API tokens.
+            live_norm = normalize_rate_limits(
+                {'rateLimits': {'planType': 'plus', 'secondary': {'usedPercent': 35, 'windowDurationMins': 10080, 'resetsAt': int((now + timedelta(days=3)).timestamp())}}},
+                source='live',
+            )
+            acct_a_hash = sha256(b'acct-A').hexdigest()
+            with patch.dict('os.environ', {'CODEX_HOME': str(root)}), \
+                 patch('quota.fetch_account_limits', return_value=(live_norm, acct_a_hash)), \
+                 patch('ledger.sqlite3.connect', side_effect=AssertionError('database opened')):
+                dash2 = Dashboard(existing_db, online=True)
+                dash2.meter = Meter(sessions)
+                snap2 = dash2.snapshot(source='account', force=True)
+                self.assertEqual(snap2['views']['today']['tokens'], 1100)
+                self.assertEqual([c['name'] for c in snap2['chats']], ['acct-proj'])
+                self.assertNotIn('accountId', snap2['quota'])
+                self.assertNotIn('account_hash', snap2['quota'])
+
+            # Custom non-OpenAI provider in config.toml disables ChatGPT auto-selection.
+            (root / 'config.toml').write_text(
+                'model_provider="ts"\n[model_providers.ts]\nbase_url="https://true-sota.com/v1"\n',
+                encoding='utf-8',
+            )
+            with patch.dict('os.environ', {'CODEX_HOME': str(root)}):
+                from quota import is_chatgpt_auth
+                self.assertFalse(is_chatgpt_auth(root))
 
 
 if __name__=='__main__':

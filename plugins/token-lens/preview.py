@@ -31,7 +31,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 qs = parse_qs(parts.query)
                 source = qs.get('source',['auto'])[0]
-                if source not in ('auto','local','cc'):
+                if source not in ('auto','local','cc','account'):
                     return self.send_error(400)
                 force = qs.get('force',['0'])[0] == '1'
                 content = json.dumps(METER.snapshot(selected,source,force)).encode('utf-8')

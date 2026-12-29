@@ -8,8 +8,10 @@ import json
 import os
 from pathlib import Path
 import re
-from threading import Event, Lock, Thread
-from time import monotonic
+import shutil
+import subprocess
+from threading import Event, Lock, Thread, Timer
+from time import monotonic, time as wall_time
 import tomllib
 from urllib.parse import urlsplit
 
@@ -585,6 +587,364 @@ class QuotaCache:
                     if isinstance(target, dict):
                         self._data['provider'] = target['provider']
                 self._next = now + (TTL_READY if data else (TTL_AUTH if auth_err else TTL_ERROR))
+        finally:
+            if done is not None:
+                done.set()
+
+
+PLAN_LABELS = {
+    'free': 'ChatGPT Free',
+    'go': 'ChatGPT Go',
+    'plus': 'ChatGPT Plus',
+    'pro': 'ChatGPT Pro',
+    'prolite': 'ChatGPT Pro Lite',
+    'promax': 'ChatGPT Pro Max',
+    'team': 'ChatGPT Team',
+    'business': 'ChatGPT Business',
+    'self_serve_business_prolite': 'ChatGPT Business',
+    'self_serve_business_usage_based': 'ChatGPT Business',
+    'enterprise': 'ChatGPT Enterprise',
+    'ent26': 'ChatGPT Enterprise',
+    'enterprise_cbp_automation': 'ChatGPT Enterprise',
+    'enterprise_cbp_usage_based': 'ChatGPT Enterprise',
+    'edu': 'ChatGPT Edu',
+    'edu_plus': 'ChatGPT Edu',
+    'edu_pro': 'ChatGPT Edu',
+    'sci': 'ChatGPT Science',
+    'sci_plus': 'ChatGPT Science',
+}
+
+
+def is_chatgpt_auth(home=None):
+    root = Path(home) if home is not None else codex_home()
+    cfg_path = root / 'config.toml'
+    if cfg_path.is_file():
+        try:
+            settings = tomllib.loads(cfg_path.read_text(encoding='utf-8-sig'))
+        except (OSError, UnicodeDecodeError, ValueError):
+            return False
+        provider, top = _active_provider(settings)
+        if provider is not None:
+            return False
+        if isinstance(top, dict):
+            base_url = top.get('openai_base_url') or top.get('base_url')
+            if isinstance(base_url, str) and base_url.strip():
+                return False
+    auth_path = root / 'auth.json'
+    if not auth_path.is_file():
+        return False
+    try:
+        auth = json.loads(auth_path.read_text(encoding='utf-8-sig'))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return False
+    return isinstance(auth, dict) and str(auth.get('auth_mode') or '').lower() == 'chatgpt'
+
+
+def find_codex_exe(hint=None, home=None):
+    if hint:
+        p = Path(hint)
+        if p.is_file():
+            return str(p)
+    env_bin = os.environ.get('TOKEN_LENS_CODEX_BIN')
+    if env_bin and Path(env_bin).is_file():
+        return str(Path(env_bin))
+    for name in ('codex.exe', 'codex'):
+        found = shutil.which(name)
+        if found and Path(found).is_file():
+            return found
+    root = Path(home) if home is not None else codex_home()
+    bundled = root / 'plugins' / '.plugin-appserver' / 'codex.exe'
+    if bundled.is_file():
+        return str(bundled)
+    return None
+
+
+def _window_label(minutes, slot):
+    if isinstance(minutes, int) and minutes > 0:
+        if minutes == 300:
+            return '5 小时额度'
+        if minutes == 10080:
+            return '周额度'
+        if minutes == 43200:
+            return '月额度'
+        if minutes % 1440 == 0:
+            return f'{minutes // 1440} 天额度'
+        if minutes % 60 == 0:
+            return f'{minutes // 60} 小时额度'
+        return f'{minutes} 分钟额度'
+    return '主额度窗口' if slot == 'primary' else '附加额度窗口'
+
+
+def _parse_window(raw, slot, now_ts):
+    if not isinstance(raw, dict):
+        return None
+    pct = raw.get('usedPercent') if 'usedPercent' in raw else raw.get('used_percent')
+    if pct is None:
+        return None
+    try:
+        used_dec = number(pct)
+    except (ValueError, InvalidOperation):
+        return None
+    used = float(min(Decimal(100), max(Decimal(0), used_dec)))
+    mins = raw.get('windowDurationMins') if 'windowDurationMins' in raw else raw.get('window_minutes')
+    minutes = int(mins) if isinstance(mins, (int, float)) and not isinstance(mins, bool) and mins > 0 else None
+    resets_raw = raw.get('resetsAt') if 'resetsAt' in raw else raw.get('resets_at')
+    resets_at = int(resets_raw) if isinstance(resets_raw, (int, float)) and not isinstance(resets_raw, bool) and resets_raw > 0 else None
+    reset_text = datetime.fromtimestamp(resets_at, TZ).strftime('%m/%d %H:%M') if resets_at else ''
+    return dict(
+        id=slot,
+        label=_window_label(minutes, slot),
+        minutes=minutes,
+        used=round(used, 1),
+        remaining=round(max(0.0, 100.0 - used), 1),
+        resetsAt=resets_at,
+        resetText=reset_text,
+        expired=bool(resets_at is not None and resets_at <= now_ts),
+    )
+
+
+def normalize_rate_limits(payload, *, source='live', captured_at=None, now_ts=None):
+    if not isinstance(payload, dict):
+        raise ValueError('Invalid rate limits')
+    now_val = float(now_ts if now_ts is not None else wall_time())
+    ordinary = payload.get('ordinaryUsageAllowed') if source == 'live' else None
+    by_id = payload.get('rateLimitsByLimitId')
+    bucket = None
+    if isinstance(by_id, dict):
+        cand = by_id.get('codex')
+        if isinstance(cand, dict) and (cand.get('primary') or cand.get('secondary')):
+            bucket = cand
+        elif isinstance(payload.get('rateLimits'), dict):
+            bucket = payload['rateLimits']
+        else:
+            for item in by_id.values():
+                if isinstance(item, dict) and (item.get('primary') or item.get('secondary')):
+                    bucket = item
+                    break
+    if bucket is None:
+        bucket = payload['rateLimits'] if isinstance(payload.get('rateLimits'), dict) else payload
+    if not isinstance(bucket, dict):
+        raise ValueError('Missing rate limit bucket')
+    windows = []
+    for slot in ('primary', 'secondary'):
+        parsed = _parse_window(bucket.get(slot), slot, now_val)
+        if parsed is not None:
+            windows.append(parsed)
+    windows.sort(key=lambda w: w['minutes'] or 0, reverse=True)
+    plan_raw = bucket.get('planType') if 'planType' in bucket else bucket.get('plan_type')
+    plan = str(plan_raw).lower().strip() if isinstance(plan_raw, str) and plan_raw.strip() else None
+    provider = PLAN_LABELS.get(plan, 'ChatGPT 账号')
+    credits = None
+    raw_credits = bucket.get('credits')
+    if isinstance(raw_credits, dict):
+        unlimited = bool(raw_credits.get('unlimited'))
+        has_credits = bool(raw_credits.get('hasCredits') if 'hasCredits' in raw_credits else raw_credits.get('has_credits'))
+        bal = None
+        if raw_credits.get('balance') is not None:
+            try:
+                bal_dec = number(raw_credits['balance'])
+                if bal_dec > 0:
+                    bal = float(bal_dec)
+            except (ValueError, InvalidOperation):
+                pass
+        if unlimited or (has_credits and bal is not None):
+            credits = dict(unlimited=unlimited, balance=bal)
+    reached = bucket.get('rateLimitReachedType') if 'rateLimitReachedType' in bucket else bucket.get('rate_limit_reached_type')
+    spend_ctrl = bucket.get('spendControlReached') if 'spendControlReached' in bucket else bucket.get('spend_control_reached')
+    limited = bool(ordinary is False or spend_ctrl is True or reached)
+    if not windows and credits is None:
+        raise ValueError('No quota windows')
+    at_text = (datetime.fromtimestamp(captured_at, TZ).strftime('%m/%d %H:%M')
+               if source == 'log' and captured_at
+               else datetime.fromtimestamp(now_val, TZ).strftime('%H:%M:%S'))
+    return dict(
+        kind='account',
+        source=source,
+        provider=provider,
+        planType=plan,
+        windows=windows,
+        credits=credits,
+        limited=limited,
+        at=at_text,
+    )
+
+
+def fetch_account_limits(codex_exe=None, timeout=8.0):
+    exe = find_codex_exe(codex_exe)
+    if not exe:
+        raise FileNotFoundError('codex executable not found')
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    proc = subprocess.Popen(
+        [exe, 'app-server'],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding='utf-8',
+        creationflags=flags,
+    )
+    timer = Timer(timeout, proc.kill)
+    timer.start()
+    try:
+        def send(obj):
+            proc.stdin.write(json.dumps(obj) + '\n')
+            proc.stdin.flush()
+
+        def recv_id(target_id):
+            while True:
+                line = proc.stdout.readline()
+                if not line:
+                    raise OSError('app-server closed')
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict) and msg.get('id') == target_id:
+                    return msg
+
+        send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'token-lens', 'version': '1.4.0'}}})
+        init_res = recv_id(1)
+        if 'error' in init_res:
+            raise OSError('initialize failed')
+        send({'method': 'initialized'})
+        send({'id': 2, 'method': 'account/rateLimits/read'})
+        rl_res = recv_id(2)
+        if 'error' in rl_res:
+            err = rl_res['error'] or {}
+            msg = str(err.get('message') or '').lower()
+            if err.get('code') == -32600 or 'auth' in msg or 'login' in msg or 'sign in' in msg:
+                raise AuthError('not_signed_in')
+            raise ValueError('rpc_error')
+        result = rl_res.get('result')
+        if not isinstance(result, dict):
+            raise ValueError('invalid result')
+        normalized = normalize_rate_limits(result, source='live')
+        raw_aid = result.get('accountId')
+        acct_hash = hashlib.sha256(raw_aid.strip().encode()).hexdigest() if isinstance(raw_aid, str) and raw_aid.strip() else None
+        return normalized, acct_hash
+    finally:
+        timer.cancel()
+        try:
+            proc.terminate()
+            proc.wait(timeout=2)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+
+def _snapshot_from_log(fallback):
+    if not isinstance(fallback, dict) or not isinstance(fallback.get('data'), dict):
+        return None
+    try:
+        return normalize_rate_limits(fallback['data'], source='log', captured_at=fallback.get('at'))
+    except (ValueError, TypeError, InvalidOperation, OverflowError, OSError):
+        return None
+
+
+class AccountQuotaCache:
+    def __init__(self, codex_exe=None):
+        self._codex_exe = codex_exe
+        self._lock = Lock()
+        self._next = 0
+        self._last = None
+        self._data = None
+        self._account_hash = None
+        self._error_reason = None
+        self._pending = False
+        self._done = None
+
+    @property
+    def current_account_hash(self):
+        with self._lock:
+            return self._account_hash
+
+    def with_fallback(self, quota, fallback):
+        if quota.get('state') in ('ready', 'stale'):
+            return quota
+        snap = _snapshot_from_log(fallback)
+        if not snap:
+            return quota
+        reason = quota.get('reason')
+        if quota.get('state') == 'loading':
+            reason = 'loading'
+        return dict(snap, state='snapshot', reason=reason)
+
+    def get(self, online=True, fallback=None, force=False):
+        snap = _snapshot_from_log(fallback)
+        if not online:
+            if snap:
+                return dict(snap, state='snapshot', reason='offline')
+            return {'state': 'offline', 'kind': 'account', 'provider': 'ChatGPT 账号'}
+        done = None
+        wait_event = None
+        with self._lock:
+            now = monotonic()
+            can_force = force and (self._last is None or now - self._last >= FORCE_DEBOUNCE)
+            due = now >= self._next or can_force
+            if not self._pending and due:
+                self._pending = True
+                done = Event()
+                self._done = done
+                Thread(target=self._read, args=(done,), daemon=True).start()
+                wait_event = done if force else None
+            elif force and self._pending:
+                wait_event = self._done
+            cur = self._data
+            err_reason = self._error_reason
+            pending = self._pending
+        if wait_event is not None:
+            wait_event.wait(FORCE_WAIT)
+            with self._lock:
+                cur = self._data
+                err_reason = self._error_reason
+                pending = self._pending
+        if cur is not None:
+            return cur
+        if snap and err_reason is not None:
+            return dict(snap, state='snapshot', reason=err_reason)
+        if err_reason is not None:
+            state = 'unavailable' if err_reason in ('not_signed_in', 'no_codex') else 'error'
+            return {'state': state, 'kind': 'account', 'provider': 'ChatGPT 账号', 'reason': err_reason}
+        if snap:
+            return dict(snap, state='snapshot', reason='loading' if pending else None)
+        return {'state': 'loading', 'kind': 'account', 'provider': 'ChatGPT 账号'}
+
+    def _read(self, done=None):
+        data = None
+        acct_hash = None
+        reason = None
+        try:
+            try:
+                fetched = fetch_account_limits(self._codex_exe)
+                if isinstance(fetched, tuple):
+                    data, acct_hash = fetched
+                else:
+                    data = fetched
+            except FileNotFoundError:
+                reason = 'no_codex'
+            except AuthError:
+                reason = 'not_signed_in'
+            except Exception:
+                reason = 'rpc_error'
+            with self._lock:
+                self._pending = False
+                self._done = None
+                now = monotonic()
+                self._last = now
+                if data:
+                    self._data = dict(data, state='ready')
+                    self._account_hash = acct_hash
+                    self._error_reason = None
+                elif self._data and self._data.get('windows') and reason != 'not_signed_in':
+                    self._data = dict(self._data, state='stale', reason=reason)
+                    self._error_reason = reason
+                else:
+                    self._data = None
+                    self._account_hash = None
+                    self._error_reason = reason
+                self._next = now + (TTL_READY if data else (TTL_AUTH if reason in ('not_signed_in', 'no_codex') else TTL_ERROR))
         finally:
             if done is not None:
                 done.set()

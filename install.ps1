@@ -39,6 +39,7 @@ $server = $settings.mcpServers.'token-lens'
 $server.command = $python
 $server.args = @('-I','-B','-X','utf8',(Join-Path $plugin 'lens.py'))
 if (!$Offline) { $server.args += '--truesota' }
+$server.args += @('--codex', $codex)
 if ($TrustedHosts) {
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
     New-Item -ItemType Directory -Force -Path $codexHome | Out-Null

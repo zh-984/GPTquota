@@ -2,17 +2,17 @@
 
 **Token Lens 是一个 Windows 版 Codex 侧栏插件。** 打开面板就能看今天用了多少 Token、花了多少美元，还能按聊天查看用量和各模型的费用明细。查看时不用发送聊天消息。
 
-**没有 CC Switch 也能使用全部核心功能。** 本地模式独立读取 Codex 日志估算 Token 与费用，并直接从 Codex 原生配置文件读取服务商地址和 Key 查询额度；安装了 CC Switch 后，也可以在同一面板切换到它的请求账本。顶部额度栏自动适配 **TrueSOTA / Sub2API 白名单站点、OpenRouter、DeepSeek、SiliconFlow（硅基流动）、StepFun（阶跃星辰）、Novita AI、Xiaomi MiMo 与 88API**（美元或人民币余额，支持有总额度的进度条与预计剩余 Token）。**OpenAI 官方 API Key、ChatGPT 订阅或未接入/未加入白名单的中转站不支持凭 Key 查余额。**
+**没有 CC Switch 也能使用全部核心功能。** 顶部下拉框支持在 **API 登录（本地记录 / CC Switch）** 与 **ChatGPT 账号登录** 之间随时切换：API 模式独立读取 Codex 日志或 CC Switch 账本并查询多服务商余额（**TrueSOTA / Sub2API 白名单站点、OpenRouter、DeepSeek、SiliconFlow（硅基流动）、StepFun（阶跃星辰）、Novita AI、Xiaomi MiMo 与 88API**，**OpenAI 官方 API Key 或未接入/未加入白名单的中转站不支持凭 Key 查余额**）；**账号登录模式**通过本机 Codex 官方 `app-server` 的 `account/rateLimits/read` 实时读取 **周额度 / 5 小时额度 / 月额度** 已用百分比与重置时间（未登录或离线时自动回退至近 31 天本地日志快照），下方照常显示本地 Token 用量与按标准单价折算的参考价值。
 
 ## 界面预览
 
-| 本地记录：近 31 天汇总与说明 | CC Switch：聊天滑窗与深色适配 |
-| :---: | :---: |
-| <img src="docs/images/local-v1.3.1.png" width="360" alt="本地记录下拉选择，展示近 31 天 Token 及标准单价估算费用"> | <img src="docs/images/chats-dark-v1.3.1.png" width="360" alt="同一布局切换 CC Switch 深色模式，展示最近 30 条聊天滑窗"> |
+| 本地记录：近 31 天汇总与说明 | CC Switch：聊天滑窗与深色适配 | 账号登录：周额度与 5 小时窗口 |
+| :---: | :---: | :---: |
+| <img src="docs/images/local-v1.3.1.png" width="240" alt="本地记录下拉选择，展示近 31 天 Token 及标准单价估算费用"> | <img src="docs/images/chats-dark-v1.3.1.png" width="240" alt="同一布局切换 CC Switch 深色模式，展示最近 30 条聊天滑窗"> | <img src="docs/images/account-light-v1.4.0.png" width="240" alt="账号登录模式，展示周额度、5 小时额度及本地 Token 用量"> |
 
-截图使用虚构的项目名和账单数据（v1.3.1 沿用紧凑布局，并新增近 31 天窗口限制、最多 30 条聊天的自定义滑窗下拉列表与 `.jsonl.zst` 归档支持）。**顶部始终显示当前 Key 的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及服务商今日扣费和剩余 Token 换算说明。
+截图使用虚构的项目名和账单数据（v1.4.0 新增「账号登录」模式，支持周额度 / 5 小时额度进度条及深浅色适配，[深色账号模式预览](docs/images/account-dark-v1.4.0.png)）。**顶部始终显示当前模式对应的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及服务商今日扣费、剩余 Token 换算或账号 Credits 余额说明。
 
-在 **顶部服务商名称右侧的下拉框**选择「本地记录」或「CC Switch」，所有日期页签都使用所选来源，板块间距保持一致。浏览器允许本地存储时会记住选择。第一次打开会优先使用已存在的 CC Switch 数据库；**若本机未安装 CC Switch，则自动切到「本地记录」并提示「未检测到 CC Switch，已切至本地记录。」**。未安装 CC Switch 时若手动切到「CC Switch」，顶部状态与提示区会明确告知未安装 CC Switch、无法读取账本与额度并引导切回本地记录。两条路线在用量与费用上完全独立：选择「本地记录」时仅读取本地 Codex 日志估算费用，顶部余额优先从本机 Codex 配置（`config.toml` 与 `auth.json` 或环境变量）识别服务商；仅当 Codex 配置指向本地回环代理（如 `127.0.0.1`）且存在 `cc-switch.db` 时，才借读代理背后真实的当前服务商 Key；选择「CC Switch」时从 `cc-switch.db` 读取账本与服务商 Key。
+在 **顶部名称右侧的下拉框**选择「API · 本地记录」「API · CC Switch」或「账号登录」，所有日期页签都使用所选模式，板块间距保持一致。浏览器允许本地存储时会记住选择。第一次打开时若检测到 `auth.json` 为 `chatgpt` 登录态且未配置自定义第三方 `model_provider`，自动选为「账号登录」；否则优先使用已存在的 CC Switch 数据库；**若本机未安装 CC Switch，则自动切到「API · 本地记录」并提示「未检测到 CC Switch，已切至本地记录。」**。未安装 CC Switch 时若手动切到「API · CC Switch」，顶部状态与提示区会明确告知未安装 CC Switch、无法读取账本与额度并引导切回本地记录。三条路线在用量与费用上完全独立：选择「API · 本地记录」时仅读取本地 Codex 日志估算费用，顶部余额优先从本机 Codex 配置（`config.toml` 与 `auth.json` 或环境变量）识别服务商；仅当 Codex 配置指向本地回环代理（如 `127.0.0.1`）且存在 `cc-switch.db` 时，才借读代理背后真实的当前服务商 Key；选择「API · CC Switch」时从 `cc-switch.db` 读取账本与服务商 Key；**账号模式仅统计本机当前账号**：选择「账号登录」时不打开 `cc-switch.db`，直接通过本机 `codex app-server` 的 `account/rateLimits/read` 读取实时账号限额（未登录或纯离线时回退至近 31 天本地 `rate_limits` 日志快照），并且本地 Token 统计自动排除第三方 API 会话（如 `custom`）与非当前账号的 `creator_account_id` 记录（`accountId` 仅在内存中哈希比对，绝不输出到前端或磁盘）。下方显示该账号近 31 天的本地 Token 用量与按标准单价折算的参考美元价值。
 
 正式安装包和版本说明见 [GitHub Releases](https://github.com/zh-984/GPTquota/releases) 与 [更新记录](CHANGELOG.md)。下载源码或安装包后解压，再运行安装脚本。
 

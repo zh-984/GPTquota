@@ -37,26 +37,38 @@ def counts(obj):
     return tuple(v if type(v) is int and v >= 0 else 0 for v in (obj.get(k) for k in KEYS))
 
 
-def metadata(line):
+def parse_event(line):
     if not MARKER.search(line[:240]):
-        return
+        return None, None, None
     obj = json.loads(line)
     kind, data = obj['type'], obj['payload']
     if kind == 'session_meta':
-        return ('meta', data.get('thread_source') in ('guardian_review', 'subagent') or
-                isinstance(data.get('source'), dict) and 'subagent' in data['source'],
-                Path(data.get('cwd') or '').name[:36], data.get('parent_thread_id'))
+        acct_raw = data.get('creator_account_id')
+        acct_hash = sha256(acct_raw.strip().encode()).hexdigest() if isinstance(acct_raw, str) and acct_raw.strip() else None
+        prov_raw = data.get('model_provider')
+        prov = prov_raw.strip().lower() if isinstance(prov_raw, str) and prov_raw.strip() else None
+        return (('meta', data.get('thread_source') in ('guardian_review', 'subagent') or
+                 isinstance(data.get('source'), dict) and 'subagent' in data['source'],
+                 Path(data.get('cwd') or '').name[:36], data.get('parent_thread_id')),
+                None, (prov, acct_hash))
     stamp = datetime.fromisoformat(obj['timestamp'].replace('Z', '+00:00')).astimezone(TZ)
     if kind == 'turn_context':
         model = str(data.get('model') or 'unknown').removeprefix('api/')
-        return ('model', stamp, model if re.fullmatch(r'[\w.:-]{1,60}', model) else 'unknown')
+        return ('model', stamp, model if re.fullmatch(r'[\w.:-]{1,60}', model) else 'unknown'), None, None
     if kind == 'event_msg' and data.get('type') == 'task_started':
-        return ('turn', stamp, None)
+        return ('turn', stamp, None), None, None
     if kind == 'event_msg' and data.get('type') == 'token_count':
         info = data.get('info') or {}
         total = counts(info.get('total_token_usage'))
-        if total[-1]:
-            return ('count', stamp, (total, counts(info.get('last_token_usage'))))
+        row = ('count', stamp, (total, counts(info.get('last_token_usage')))) if total[-1] else None
+        rl = data.get('rate_limits')
+        rate = (stamp, rl) if isinstance(rl, dict) and (rl.get('primary') or rl.get('secondary')) else None
+        return row, rate, None
+    return None, None, None
+
+
+def metadata(line):
+    return parse_event(line)[0]
 
 
 class Rollout:
@@ -66,16 +78,31 @@ class Rollout:
         self.project = ''
         self.hidden = False
         self.parent = None
+        self.rate_limit = None
+        self.provider = None
+        self.account_hash = None
 
     def _ingest(self, line):
         try:
-            row = metadata(line)
+            row, rate, meta_info = parse_event(line)
         except (KeyError, ValueError, TypeError, AttributeError, RecursionError, OverflowError):
             return
         if row and row[0] == 'meta':
             _, self.hidden, self.project, self.parent = row
+            if meta_info is not None:
+                self.provider, self.account_hash = meta_info
         elif row:
             self.records.append(row)
+        if rate is not None:
+            stamp, rl = rate
+            is_codex = rl.get('limit_id') in (None, 'codex')
+            if self.rate_limit is None:
+                self.rate_limit = rate
+            else:
+                prev_stamp, prev_rl = self.rate_limit
+                prev_codex = prev_rl.get('limit_id') in (None, 'codex')
+                if (is_codex and not prev_codex) or (is_codex == prev_codex and stamp >= prev_stamp):
+                    self.rate_limit = rate
 
     def update(self, path):
         stat = path.stat()
@@ -217,13 +244,15 @@ class Meter:
         self.root = root.resolve()
         self.files = {}
 
-    def snapshot(self, selected=''):
+    def snapshot(self, selected='', account_only=False, account_hash=None):
         now = datetime.now(TZ)
         today = now.date()
         cutoff_day = today - timedelta(days=WINDOW_DAYS - 1)
         cutoff_ts = datetime.combine(cutoff_day, datetime.min.time(), TZ).timestamp()
         candidates, skipped = walk_rollouts(self.root, cutoff_ts - 86400)
         groups, names, seen, parents, helpers = defaultdict(list), {}, set(), {}, set()
+        rate_codex = None
+        rate_any = None
         for real, thread_id in candidates:
             if real in seen:
                 continue
@@ -234,6 +263,21 @@ class Meter:
             except (OSError, RuntimeError):
                 skipped += 1
                 continue
+            if account_only:
+                if part.provider != 'openai':
+                    continue
+                if not (part.rate_limit is not None or part.account_hash is not None):
+                    continue
+                if account_hash and part.account_hash and part.account_hash != account_hash:
+                    continue
+            if part.rate_limit is not None:
+                stamp, rl = part.rate_limit
+                if cutoff_day <= stamp.date() <= today:
+                    if rl.get('limit_id') in (None, 'codex'):
+                        if rate_codex is None or stamp >= rate_codex[0]:
+                            rate_codex = (stamp, rl)
+                    elif rate_any is None or stamp >= rate_any[0]:
+                        rate_any = (stamp, rl)
             key = sha256(thread_id.encode()).hexdigest()[:16]
             groups[key].extend(part.records)
             names[key] = part.project or names.get(key) or '本地聊天'
@@ -242,6 +286,7 @@ class Meter:
                 if isinstance(part.parent, str):
                     parents[key] = sha256(part.parent.encode()).hexdigest()[:16]
         self.files = {path: obj for path, obj in self.files.items() if path in seen}
+        latest_rate = rate_codex or rate_any
         by_chat = {key: list(calls(rows)) for key, rows in groups.items()}
         active = {}
         for k, items in by_chat.items():
@@ -271,4 +316,5 @@ class Meter:
         return dict(chats=options, selected=chosen, views=views, skipped=skipped,
                     at=now.strftime('%H:%M:%S'), rates=RATES,
                     turnStart=int(start.timestamp()) if start else None,
-                    last=max(r[0] for r in rows).strftime('%m/%d %H:%M:%S') if rows else '')
+                    last=max(r[0] for r in rows).strftime('%m/%d %H:%M:%S') if rows else '',
+                    rateLimit=dict(at=latest_rate[0].timestamp(), data=latest_rate[1]) if latest_rate else None)
