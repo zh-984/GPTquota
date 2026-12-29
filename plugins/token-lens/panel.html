@@ -6,7 +6,7 @@
 :root{color-scheme:light dark;--bg:#fff;--ink:#1b2528;--muted:#606e74;--line:#e5e9e9;--soft:#f3f5f5;--green:#04755f;--mint:#169b80;--blue:#5b82d5;--warm:#e29b42;--rose:#be6e9b;--tint:rgba(4,117,95,.10);--shadow:0 8px 24px rgba(0,0,0,.12)}
 @media(prefers-color-scheme:dark){:root{--bg:#1c1d1f;--ink:#ecf0f1;--muted:#a6b1b4;--line:#35393c;--soft:#282b2e;--green:#65d7b9;--mint:#41b59a;--blue:#779eea;--tint:rgba(101,215,185,.14);--shadow:0 10px 26px rgba(0,0,0,.45)}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 'Segoe UI','Microsoft YaHei UI',sans-serif;font-variant-numeric:tabular-nums}
-main{max-width:740px;margin:auto;padding:16px 24px 18px}header,.flex,nav,button{display:flex;align-items:center}h1{font-size:17px;font-weight:650;margin:0;display:flex;gap:9px;align-items:center}h1 svg{color:var(--green)}header{gap:6px}#sync{margin-left:auto;color:var(--muted);font-size:12px}#sync.live:before{content:'';display:inline-block;background:var(--mint);width:7px;height:7px;border-radius:50%;margin-right:6px}
+main{max-width:740px;margin:auto;padding:16px 24px 18px}header,.flex,nav,button{display:flex;align-items:center}h1{font-size:17px;font-weight:650;margin:0;display:flex;gap:4px;align-items:center;min-width:0}h1>svg{color:var(--green)}header{position:relative;gap:6px}#sync{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}#sync.live:before{content:'';display:inline-block;background:var(--mint);width:7px;height:7px;border-radius:50%;margin-right:6px}
 button,select{font:inherit;color:inherit;cursor:pointer}button{border:0;background:none;justify-content:center;padding:7px;border-radius:6px;color:var(--muted)}button:hover{background:var(--soft);color:var(--ink)}button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--green)}button:disabled{opacity:.5}svg{display:block;flex-shrink:0}#refresh{width:30px;height:30px}
 nav{margin:12px 0 10px;gap:2px;background:var(--soft);padding:3px;border-radius:8px}nav button{flex:1;padding:5px 1px;font-size:13px;white-space:nowrap;border:1px solid transparent}nav [aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px #0001;border-color:var(--line);font-weight:600}
 select{width:100%;height:34px;background:var(--bg);border-radius:6px;border:1px solid var(--line);padding:3px 9px;text-overflow:ellipsis;font-size:13px}
@@ -17,7 +17,7 @@ select{width:100%;height:34px;background:var(--bg);border-radius:6px;border:1px 
 .metrics{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;margin:10px 0}.metrics span{display:block;color:var(--muted);font-size:13px}.metrics strong{display:block;font-size:29px;line-height:1.3;font-weight:610;overflow-wrap:anywhere;margin-top:2px}#dollars{color:var(--green)}
 #bar{display:flex;gap:2px;height:9px;border-radius:3px;overflow:hidden;background:var(--soft)}#bar i{min-width:3px}h2{margin:0;font-size:14px;font-weight:620}section{margin-top:18px}.flex{justify-content:space-between;gap:5px}.small,footer,details{font-size:12px;color:var(--muted)}
 table{border-collapse:collapse;width:100%;font-size:13px;margin-top:4px}td,th{padding:5px 0;text-align:right;font-weight:400}thead{color:var(--muted);font-size:12px}td:first-child,th:first-child{text-align:left}td:first-child{overflow-wrap:anywhere}td{border-top:1px solid var(--line)}td+td{white-space:nowrap;padding-left:6px}td i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:7px}footer{border-top:1px solid var(--line);margin-top:16px;padding-top:10px;line-height:1.5}details{margin-top:6px}summary{cursor:pointer}details p{margin:6px 0 0}#warning,#error{color:var(--muted);font-size:13px;overflow-wrap:anywhere;margin-top:8px}#warning:empty,#error:empty{display:none}#error{color:var(--warm)}[hidden]{display:none!important}
-@media(max-width:430px){main{padding:16px}.metrics strong{font-size:23px}.metrics{gap:7px}table{font-size:12px}nav button{font-size:12px}}@media(max-width:330px){main{padding:10px}.metrics strong{font-size:19px}#sync{font-size:11px}td i{margin-right:3px;width:6px}td+td{padding-left:3px}nav button{font-size:11px}h1{font-size:15px}.picker-meta{font-size:11px}#billing{font-size:11px;max-width:106px}#balanceStatus{font-size:11px}}
+@media(max-width:430px){main{padding:16px}.metrics strong{font-size:23px}.metrics{gap:7px}table{font-size:12px}nav button{font-size:12px}}@media(max-width:330px){main{padding:10px}.metrics strong{font-size:19px}#sync{font-size:11px}td i{margin-right:3px;width:6px}td+td{padding-left:3px}nav button{font-size:11px}h1{font-size:15px}.picker-meta{font-size:11px}}
 #quota{border-block:1px solid var(--line);margin:12px 0;padding:10px 0}
 #quota .flex{flex-wrap:wrap}#balanceInfo strong{font-size:27px;font-weight:620;color:var(--green)}
 #accountInfo{margin-top:6px;display:grid;gap:8px}
@@ -38,15 +38,29 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 #quotaTotals{font-size:15px;color:var(--muted)}#cap{margin-left:auto}
 #balanceStatus{font-size:12px;color:var(--muted)}
 #usageInfo>div{margin-top:4px;padding-left:14px}#charged:empty{display:none}
-#quota h2{font-size:14px}
-#quota h2{display:flex;align-items:center;gap:5px;min-width:0}
+#quota h2{display:flex;align-items:center;gap:6px;min-width:0;font-size:14px}
+.quota-head{flex-wrap:nowrap;gap:8px}
 #providerName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#billing{width:auto;max-width:118px;height:21px;border:0;border-radius:0;padding:0 1px;background:transparent;font-size:12px;font-weight:400;color:var(--muted)}
+.mode-box{display:inline-flex;align-items:center;min-width:0}
+.mode-btn{padding:3px 8px 3px 6px;border-radius:9px;gap:5px;color:var(--ink);font-size:17px;font-weight:650;line-height:1.25;white-space:nowrap}
+.mode-btn:hover,.mode-btn[aria-expanded="true"]{background:var(--soft);color:var(--ink)}
+.mode-chev{color:var(--muted);transition:transform .15s}
+.mode-btn[aria-expanded="true"] .mode-chev{transform:rotate(180deg)}
+.mode-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:40;width:100%;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:6px;display:grid;gap:2px}
+.mode-opt{width:100%;padding:9px 11px;border-radius:10px;justify-content:space-between;align-items:center;gap:12px;text-align:left;color:var(--ink)}
+.mode-opt:hover{background:var(--soft);color:var(--ink)}
+.mode-copy{display:grid;gap:1px;min-width:0}
+.mode-copy strong{font-size:14px;font-weight:400;line-height:1.3;color:var(--ink)}
+.mode-copy small{font-size:12px;font-weight:400;line-height:1.35;color:var(--muted)}
+.mode-check{opacity:0;color:var(--ink);flex-shrink:0}
+.mode-opt[aria-checked="true"] .mode-check{opacity:1}
+#balanceStatus{font-size:12px;color:var(--muted);white-space:nowrap;flex-shrink:0}
+@media(max-width:330px){.mode-btn{font-size:15px;padding:3px 6px 3px 5px;gap:3px}.mode-menu{width:100%}#balanceStatus{font-size:11px}#quota h2{font-size:13px}}
 </style></head>
 <body><main>
-<header><h1><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>Token Lens</h1><span id="sync" role="status">正在读取</span><button id="refresh" title="刷新用量" aria-label="刷新用量"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button></header>
+<header><h1><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg><span id="modeBox" class="mode-box"><button id="modeBtn" type="button" class="mode-btn" aria-haspopup="menu" aria-expanded="false" aria-label="切换登录方式与数据来源" title="切换 API 登录或账号登录">Token Lens<svg class="mode-chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="modeMenu" class="mode-menu" role="menu" aria-label="选择登录方式与数据来源" hidden><button type="button" class="mode-opt" role="menuitemradio" data-source="local" aria-checked="false"><span class="mode-copy"><strong>API · 本地记录</strong><small>本地日志估算与 API 余额</small></span><svg class="mode-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button><button type="button" class="mode-opt" role="menuitemradio" data-source="cc" aria-checked="false"><span class="mode-copy"><strong>API · CC Switch</strong><small>请求账本与服务商余额</small></span><svg class="mode-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button><button type="button" class="mode-opt" role="menuitemradio" data-source="account" aria-checked="false"><span class="mode-copy"><strong>账号登录</strong><small>周额度与当前账号 Token</small></span><svg class="mode-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></span></span></h1><span id="sync" role="status">正在读取</span><button id="refresh" title="刷新用量" aria-label="刷新用量"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button></header>
 <section id="quota" aria-label="当前额度">
-<div class="flex"><h2><span id="providerName">API 额度</span><select id="billing" aria-label="登录方式与数据来源" title="选择 API 登录（本地记录 / CC Switch）或账号登录"><option value="local">API · 本地记录</option><option value="cc">API · CC Switch</option><option value="account">账号登录</option></select></h2><span id="balanceStatus">正在读取</span></div>
+<div class="flex quota-head"><h2><span id="providerName">API 额度</span></h2><span id="balanceStatus">正在读取</span></div>
 <div id="balanceInfo" hidden>
 <div class="flex" id="balanceRow"><span>剩余 <strong id="left"></strong></span><span id="leftTokens"></span></div>
 <progress id="usedBar" max="100" value="0" aria-label="已用比例"></progress>
@@ -77,7 +91,7 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 const $ = id => document.getElementById(id), text = (id,s) => {$(id).textContent=s};
 const fmt=n=>n.toLocaleString('en-US'), pctFmt=n=>Number.isInteger(n)?String(n):n.toFixed(1), money=(n,u)=>{const s=u==='CNY'?'¥':'$',a=Math.abs(n);return (n<0?'-':'')+s+a.toFixed(a>0&&a<.01?4:2)}, usd=n=>money(n,'USD');
 const colors=['var(--mint)','var(--blue)','var(--rose)','var(--warm)'];
-let view='today', data=null, choice='', optionsKey='', busy=false, again=false, forceNext=false, loadingTimer=0, chatOpen=false;
+let view='today', data=null, choice='', optionsKey='', busy=false, again=false, forceNext=false, loadingTimer=0, chatOpen=false, modeOpen=false;
 let billing='auto';
 try{const saved=localStorage.getItem('token-lens-source');if(['local','cc','account'].includes(saved))billing=saved}catch{}
 function renderAccountQuota(q){
@@ -154,18 +168,27 @@ function line(id,label,n,amt,color){
  if(color){const dot=document.createElement('i'); dot.style.backgroundColor=color; left.append(dot)}
  left.append(document.createTextNode(label));tr.insertCell().textContent=fmt(n);tr.insertCell().textContent=amt;
 }
+function setModeOpen(open){
+ modeOpen=Boolean(open);
+ $('modeMenu').hidden=!modeOpen;
+ $('modeBtn').setAttribute('aria-expanded',String(modeOpen));
+ if(modeOpen&&chatOpen)setChatOpen(false);
+}
 function setChatOpen(open){
  chatOpen=Boolean(open&&data?.chats?.length);
  $('chatMenu').hidden=!chatOpen;
  $('chatBtn').setAttribute('aria-expanded',String(chatOpen));
- if(chatOpen)requestAnimationFrame(()=>$('chatMenu').querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'}));
+ if(chatOpen){if(modeOpen)setModeOpen(false);requestAnimationFrame(()=>$('chatMenu').querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'}))}
+}
+function syncModeChecks(src){
+ $('modeMenu').querySelectorAll('.mode-opt').forEach(el=>el.setAttribute('aria-checked',String(el.dataset.source===src)));
 }
 function render(){
  const single=['chat','turn'].includes(view);
  $('scope').hidden=single; $('chatBox').hidden=!single; if(!single&&chatOpen)setChatOpen(false);
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(view===b.dataset.key)));
  if(!data)return;
- $('billing').value=data.billingSource||'local';
+ syncModeChecks(data.billingSource||'local');
  const r=data.views[view], some=r.unknown>0;
  const acct=data.billingSource==='account', cc=r.source==='cc', ccMiss=cc&&!data.ccAvailable;
  const quotaShown=renderBalance(data.quota||{state:'offline'}, ccMiss&&data.ccInstalled===false, acct);
@@ -243,7 +266,7 @@ async function refresh(force=false){
  try{
   if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+billing+(reqForce?'&force=1':''),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
   else if(!ready){
-   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.4.1'},appCapabilities:{},protocolVersion:'2026-01-26'});
+   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.4.2'},appCapabilities:{},protocolVersion:'2026-01-26'});
    send({method:'ui/notifications/initialized'});ready=true;again=true;
   }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:billing,force:reqForce}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
  }catch{ $('sync').className='';text('sync','未连接');text('error','暂时无法连接本地用量服务，正在重试。') }
@@ -260,8 +283,17 @@ $('chatBox').onkeydown=e=>{
   const cur=opts.indexOf(document.activeElement),next=cur<0?0:(cur+(e.key==='ArrowDown'?1:-1)+opts.length)%opts.length;opts[next].focus();
  }
 };
-document.addEventListener('click',e=>{if(chatOpen&&!$('chatBox').contains(e.target))setChatOpen(false)});
-$('billing').onchange=e=>{billing=e.target.value;try{localStorage.setItem('token-lens-source',billing)}catch{}refresh()};
+$('modeBtn').onclick=e=>{e.stopPropagation();setModeOpen(!modeOpen)};
+$('modeMenu').onclick=e=>{const opt=e.target.closest('.mode-opt');if(!opt)return;billing=opt.dataset.source;syncModeChecks(billing);try{localStorage.setItem('token-lens-source',billing)}catch{}setModeOpen(false);refresh()};
+$('modeBox').onkeydown=e=>{
+ if(e.key==='Escape'&&modeOpen){e.preventDefault();setModeOpen(false);$('modeBtn').focus();return}
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+  e.preventDefault();const opts=[...$('modeMenu').querySelectorAll('.mode-opt')];if(!opts.length)return;
+  if(!modeOpen){setModeOpen(true);($('modeMenu').querySelector('[aria-checked="true"]')||opts[0]).focus();return}
+  const cur=opts.indexOf(document.activeElement),next=cur<0?0:(cur+(e.key==='ArrowDown'?1:-1)+opts.length)%opts.length;opts[next].focus();
+ }
+};
+document.addEventListener('click',e=>{if(chatOpen&&!$('chatBox').contains(e.target))setChatOpen(false);if(modeOpen&&!$('modeBox').contains(e.target))setModeOpen(false)});
 for(const btn of document.querySelectorAll('nav button'))btn.onclick=()=>{view=btn.dataset.key;render()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 const timer=setInterval(()=>{if(!document.hidden&&!busy)refresh()},5000);refresh();
