@@ -1,5 +1,11 @@
 # 更新记录
 
+## 1.4.1
+
+- 账号模式新增「全账号本月 / 近 7 天 / 今日」汇总：在同一次 `codex app-server` 会话内顺带调用只读 `account/usage/read`，仅汇总 `dailyUsageBuckets` 中近 31 天 / 当月的全账号 Token（不显示超过一个月的终身累计）；查不到或接口不支持时自动隐藏，仅展示本机当前账号自己的 Token 用量。
+- `account/usage/read` 独立使用 3 秒子超时并容错，不影响 `account/rateLimits/read` 实时周额度读取。
+- 版本号同步更新至 `1.4.1`，回归测试扩展至 26 项，更新 README 与脱敏演示截图。
+
 ## 1.4.0
 
 - 新增「账号登录」模式与周额度监控：顶部模式下拉框扩展为 `API · 本地记录`、`API · CC Switch` 与 `账号登录` 三项；首次打开若检测到 `auth.json` 为 `chatgpt` 且未配置自定义 `model_provider`，自动选为「账号登录」。

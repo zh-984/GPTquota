@@ -1,5 +1,5 @@
 """Opt-in, read-only provider balance. The app never accepts an endpoint or key from the UI."""
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import hashlib
 import http.client
@@ -15,7 +15,7 @@ from time import monotonic, time as wall_time
 import tomllib
 from urllib.parse import urlsplit
 
-from meter import TZ
+from meter import TZ, WINDOW_DAYS
 
 ENV_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,127}$')
 TTL_READY = 30
@@ -769,6 +769,48 @@ def normalize_rate_limits(payload, *, source='live', captured_at=None, now_ts=No
     )
 
 
+def parse_account_usage(payload, today=None):
+    if not isinstance(payload, dict):
+        return None
+    buckets = payload.get('dailyUsageBuckets')
+    if not isinstance(buckets, list) or not buckets:
+        return None
+    cur_day = today if today is not None else datetime.now(TZ).date()
+    cutoff_day = cur_day - timedelta(days=WINDOW_DAYS - 1)
+    week_start = cur_day - timedelta(days=6)
+    month_start = cur_day.replace(day=1)
+    day_tot = week_tot = month_tot = 0
+    matched = False
+    for item in buckets:
+        if not isinstance(item, dict):
+            continue
+        raw_date = item.get('startDate')
+        raw_tokens = item.get('tokens')
+        if not isinstance(raw_date, str) or len(raw_date) < 10:
+            continue
+        if not isinstance(raw_tokens, int) or isinstance(raw_tokens, bool) or raw_tokens < 0:
+            continue
+        day_str = raw_date[:10]
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day_str):
+            continue
+        try:
+            d = date.fromisoformat(day_str)
+        except ValueError:
+            continue
+        if d < cutoff_day or d > cur_day:
+            continue
+        matched = True
+        if d == cur_day:
+            day_tot += raw_tokens
+        if d >= week_start:
+            week_tot += raw_tokens
+        if d >= month_start:
+            month_tot += raw_tokens
+    if not matched:
+        return None
+    return dict(today=day_tot, week=week_tot, month=month_tot)
+
+
 def fetch_account_limits(codex_exe=None, timeout=8.0):
     exe = find_codex_exe(codex_exe)
     if not exe:
@@ -785,6 +827,7 @@ def fetch_account_limits(codex_exe=None, timeout=8.0):
     )
     timer = Timer(timeout, proc.kill)
     timer.start()
+    usage_timer = None
     try:
         def send(obj):
             proc.stdin.write(json.dumps(obj) + '\n')
@@ -802,7 +845,7 @@ def fetch_account_limits(codex_exe=None, timeout=8.0):
                 if isinstance(msg, dict) and msg.get('id') == target_id:
                     return msg
 
-        send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'token-lens', 'version': '1.4.0'}}})
+        send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'token-lens', 'version': '1.4.1'}}})
         init_res = recv_id(1)
         if 'error' in init_res:
             raise OSError('initialize failed')
@@ -819,11 +862,25 @@ def fetch_account_limits(codex_exe=None, timeout=8.0):
         if not isinstance(result, dict):
             raise ValueError('invalid result')
         normalized = normalize_rate_limits(result, source='live')
+        timer.cancel()
+        usage_timer = Timer(3.0, proc.kill)
+        usage_timer.start()
+        try:
+            send({'id': 3, 'method': 'account/usage/read', 'params': None})
+            usage_res = recv_id(3)
+            if 'error' not in usage_res:
+                acct_usage = parse_account_usage(usage_res.get('result'))
+                if acct_usage is not None:
+                    normalized['accountUsage'] = acct_usage
+        except Exception:
+            pass
         raw_aid = result.get('accountId')
         acct_hash = hashlib.sha256(raw_aid.strip().encode()).hexdigest() if isinstance(raw_aid, str) and raw_aid.strip() else None
         return normalized, acct_hash
     finally:
         timer.cancel()
+        if usage_timer is not None:
+            usage_timer.cancel()
         try:
             proc.terminate()
             proc.wait(timeout=2)

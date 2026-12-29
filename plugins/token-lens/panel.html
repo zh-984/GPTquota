@@ -82,7 +82,7 @@ let billing='auto';
 try{const saved=localStorage.getItem('token-lens-source');if(['local','cc','account'].includes(saved))billing=saved}catch{}
 function renderAccountQuota(q){
  $('balanceInfo').hidden=true;
- const wins=q.windows||[], show=['ready','stale','snapshot'].includes(q.state)&&(wins.length>0||q.credits!=null);
+ const wins=q.windows||[], show=['ready','stale','snapshot'].includes(q.state)&&(wins.length>0||q.credits!=null||q.accountUsage!=null);
  $('accountInfo').hidden=!show;
  $('quotaNotes').hidden=!show;
  text('providerName',q.provider||'ChatGPT 账号');
@@ -110,11 +110,20 @@ function renderAccountQuota(q){
   }
   return box;
  });
+ const au=q.accountUsage;
+ if(au){
+  const period=view==='today'?'today':(view==='week'?'week':'month');
+  const pLabel=period==='today'?'全账号今日':(period==='week'?'全账号近 7 天':'全账号本月');
+  const row=document.createElement('div');row.className='win-foot';row.style.borderTop='1px solid var(--line)';row.style.paddingTop='5px';
+  const l=document.createElement('span');l.textContent=pLabel;
+  const v=document.createElement('span');v.style.color='var(--ink)';v.textContent=`${fmt(au[period])} Tokens`;
+  row.append(l,v);nodes.push(row);
+ }
  $('accountInfo').replaceChildren(...nodes);
  const cr=q.credits;
  text('charged',cr?(cr.unlimited?'账号 Credits：不限额度':(cr.balance!=null?`账号 Credits 余额 $${Number(cr.balance).toFixed(2)}`:'')):'');
  const logNote=q.reason==='not_signed_in'?'当前未登录 ChatGPT 账号，显示近 31 天日志快照；可能滞后于实时额度。':(q.reason==='offline'?'纯离线模式，显示近 31 天日志快照；可能滞后于实时额度。':'当前为近 31 天日志快照，可能滞后于实时额度。');
- text('basis',q.source==='live'?'实时读取自本机 Codex 账号额度，重置时间按北京时间。':logNote);
+ text('basis',q.source==='live'?(au?'实时读取自本机 Codex 账号额度；全账号 Token 仅统计本月/近 31 天（按服务端每日桶口径），下方为本机当前账号日志。':'实时读取自本机 Codex 账号额度，重置时间按北京时间。'):logNote);
  return true;
 }
 function renderBalance(q,ccMissing,acct){
@@ -234,7 +243,7 @@ async function refresh(force=false){
  try{
   if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+billing+(reqForce?'&force=1':''),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
   else if(!ready){
-   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.4.0'},appCapabilities:{},protocolVersion:'2026-01-26'});
+   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.4.1'},appCapabilities:{},protocolVersion:'2026-01-26'});
    send({method:'ui/notifications/initialized'});ready=true;again=true;
   }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:billing,force:reqForce}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
  }catch{ $('sync').className='';text('sync','未连接');text('error','暂时无法连接本地用量服务，正在重试。') }

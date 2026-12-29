@@ -14,8 +14,8 @@ from meter import TZ
 from quota import (
     AccountQuotaCache, AuthError, api88_balance, balance, current_key, current_target, deepseek_balance,
     detect_target, is_chatgpt_auth, local_info, local_key, mimo_balance, normalize_rate_limits,
-    novita_balance, openrouter_balance, QuotaCache, siliconflow_balance, stepfun_balance,
-    sub2api_balance, trusted_hosts,
+    novita_balance, openrouter_balance, parse_account_usage, QuotaCache, siliconflow_balance,
+    stepfun_balance, sub2api_balance, trusted_hosts,
 )
 
 
@@ -155,7 +155,7 @@ class QuotaTests(unittest.TestCase):
             self.assertIsNone(cache._data)
 
     def test_mcp_dispatch_passes_source_and_force(self):
-        self.assertEqual(lens.INFO['version'], '1.4.0')
+        self.assertEqual(lens.INFO['version'], '1.4.1')
         with patch.object(lens.METER, 'snapshot', return_value={'ok': True}) as mocked_snap:
             res = lens.dispatch('tools/call', {'name': 'usage_refresh', 'arguments': {'chat': 'abc', 'source': 'local', 'force': True}})
         self.assertEqual(res['structuredContent'], {'ok': True})
@@ -282,6 +282,27 @@ class QuotaTests(unittest.TestCase):
             self.assertEqual(res_none['state'], 'unavailable')
             self.assertEqual(res_none['reason'], 'not_signed_in')
         self.assertIn('account', lens.OPTIONS['properties']['source']['enum'])
+
+    def test_parse_account_usage_keeps_only_current_month_and_last_31_days(self):
+        payload = {
+            'summary': {'lifetimeTokens': 999999999},
+            'dailyUsageBuckets': [
+                {'startDate': '2026-11-29', 'tokens': 500000000},  # >31 days before 2026-12-30 -> excluded
+                {'startDate': '2026-12-01', 'tokens': 10000000},
+                {'startDate': '2026-12-25', 'tokens': 20000000},
+                {'startDate': '2026-12-30T00:00:00Z', 'tokens': 5000000},
+                {'startDate': '2026-12-31', 'tokens': 999},        # future -> excluded
+                {'startDate': 'bad-date', 'tokens': 123},
+                {'startDate': '2026-12-29', 'tokens': -1},
+                {'startDate': '2026-12-28', 'tokens': True},
+            ],
+        }
+        parsed = parse_account_usage(payload, today=date(2026, 12, 30))
+        self.assertEqual(parsed, {'today': 5000000, 'week': 25000000, 'month': 35000000})
+        self.assertNotIn('lifetime', parsed)
+        self.assertIsNone(parse_account_usage({'dailyUsageBuckets': [{'startDate': '2026-10-01', 'tokens': 10}]}, today=date(2026, 12, 30)))
+        self.assertIsNone(parse_account_usage({'dailyUsageBuckets': []}, today=date(2026, 12, 30)))
+        self.assertIsNone(parse_account_usage({}, today=date(2026, 12, 30)))
 
 
 class LedgerTests(unittest.TestCase):
