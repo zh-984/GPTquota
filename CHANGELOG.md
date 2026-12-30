@@ -1,5 +1,15 @@
 # 更新记录
 
+## 1.6.0
+
+- 新增每日首次打开自动检查更新与安全一键自更新（[updater.py](plugins/token-lens/updater.py)）：
+  - 在 `$CODEX_HOME/token-lens-update.json` 按北京时间记录检查与暂缓日期，多标签共享状态；**每天仅首次打开时**异步只读查询一次官方 GitHub `releases/latest` API，**无新版本或检查失败时完全静默、不弹窗**，未打开插件的日期不后台联网。
+  - 检测到新版本时在面板居中弹出简洁浅透液态玻璃确认卡片（`稍后再说` / `立即更新`）；点「稍后再说」当天不再提示，底部「用量说明」内新增低调的「检查更新」入口。
+  - 安装前严格校验官方 HTTPS 下载来源、防 zip-slip 路径穿越、校验关键文件与 `plugin.json` / `marketplace.json` 名称及版本号，完成后调用包内 `install.ps1` 自动备份旧版并重注册 Codex 缓存，提示重开面板或重启 Codex 生效；`-Offline` 纯离线模式完全禁用联网检查与更新。
+- 保持原有极简布局不变（核对 OpenAI 官方定价，内置 GPT-6.3 / 6.2 / 6.1 / 6 系列 Standard 短上下文单价均已与官方一致）。
+- `lens.py` 新增 `update_action` 工具（`check` / `dismiss` / `apply`），`preview.py` 支持 `check` / `dismiss` 并禁止预览态自动安装；`install.ps1` 同步拷贝 `updater.py`。
+- 版本号同步更新至 `1.6.0`，新增 5 项更新器单元测试（共 33 项），更新 README 与浅/深色更新弹窗演示截图。
+
 ## 1.5.1
 
 - 界面液态化与排版微调：

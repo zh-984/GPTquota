@@ -31,7 +31,7 @@ foreach ($file in @($market,'plugins\token-lens\.codex-plugin\plugin.json')) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dest -Force
 }
-foreach ($name in @('lens.py','meter.py','ledger.py','quota.py','panel.html','preview.py','LUCIDE-LICENSE.txt')) {
+foreach ($name in @('lens.py','meter.py','ledger.py','quota.py','updater.py','panel.html','preview.py','LUCIDE-LICENSE.txt')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "plugins\token-lens\$name") -Destination $plugin -Force
 }
 $settings = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'plugins\token-lens\.mcp.json') | ConvertFrom-Json

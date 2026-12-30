@@ -3,8 +3,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Token Lens · 用量与费用</title>
 <style>
-:root{color-scheme:light dark;--bg:#fff;--ink:#1b2528;--muted:#606e74;--line:#e5e9e9;--soft:#f3f5f5;--green:#04755f;--mint:#169b80;--blue:#5b82d5;--warm:#e29b42;--rose:#be6e9b;--tint:rgba(4,117,95,.10);--shadow:0 8px 24px rgba(0,0,0,.12);--glass-track:linear-gradient(180deg,rgba(245,248,248,.58),rgba(251,252,252,.42));--glass-track-line:rgba(255,255,255,.92);--glass-track-shadow:inset 0 1px 2px rgba(18,38,34,.04),inset 0 0 0 1px rgba(27,37,40,.042),0 1px 1.5px rgba(18,38,34,.02);--glass-thumb:linear-gradient(180deg,rgba(255,255,255,.99) 0%,rgba(246,250,249,.86) 56%,rgba(255,255,255,.96) 100%);--glass-thumb-line:rgba(255,255,255,.98);--glass-thumb-shadow:inset 0 1.5px 0 rgba(255,255,255,1),inset 0 -1px 1.5px rgba(4,117,95,.05),0 3px 9px rgba(18,40,36,.085),0 1px 2px rgba(18,40,36,.05);--glass-sheen:radial-gradient(95% 85% at 50% 0%,rgba(255,255,255,1),rgba(255,255,255,0) 70%);--glass-hover:rgba(255,255,255,.55)}
-@media(prefers-color-scheme:dark){:root{--bg:#1c1d1f;--ink:#ecf0f1;--muted:#a6b1b4;--line:#35393c;--soft:#282b2e;--green:#65d7b9;--mint:#41b59a;--blue:#779eea;--tint:rgba(101,215,185,.14);--shadow:0 10px 26px rgba(0,0,0,.45);--glass-track:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.03));--glass-track-line:rgba(255,255,255,.09);--glass-track-shadow:inset 0 1px 2px rgba(0,0,0,.30),inset 0 0 0 1px rgba(255,255,255,.045);--glass-thumb:linear-gradient(180deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,.09) 56%,rgba(255,255,255,.16) 100%);--glass-thumb-line:rgba(255,255,255,.28);--glass-thumb-shadow:inset 0 1px 0 rgba(255,255,255,.34),inset 0 -1px 1px rgba(0,0,0,.28),0 4px 12px rgba(0,0,0,.42),0 1px 2px rgba(0,0,0,.32);--glass-sheen:radial-gradient(95% 85% at 50% 0%,rgba(255,255,255,.28),rgba(255,255,255,0) 70%);--glass-hover:rgba(255,255,255,.08)}}
+:root{color-scheme:light dark;--bg:#fff;--ink:#1b2528;--muted:#606e74;--line:#e5e9e9;--soft:#f3f5f5;--green:#04755f;--mint:#169b80;--blue:#5b82d5;--warm:#e29b42;--rose:#be6e9b;--tint:rgba(4,117,95,.10);--shadow:0 8px 24px rgba(0,0,0,.12);--glass-track:linear-gradient(180deg,rgba(245,248,248,.58),rgba(251,252,252,.42));--glass-track-line:rgba(255,255,255,.92);--glass-track-shadow:inset 0 1px 2px rgba(18,38,34,.04),inset 0 0 0 1px rgba(27,37,40,.042),0 1px 1.5px rgba(18,38,34,.02);--glass-thumb:linear-gradient(180deg,rgba(255,255,255,.99) 0%,rgba(246,250,249,.86) 56%,rgba(255,255,255,.96) 100%);--glass-thumb-line:rgba(255,255,255,.98);--glass-thumb-shadow:inset 0 1.5px 0 rgba(255,255,255,1),inset 0 -1px 1.5px rgba(4,117,95,.05),0 3px 9px rgba(18,40,36,.085),0 1px 2px rgba(18,40,36,.05);--glass-sheen:radial-gradient(95% 85% at 50% 0%,rgba(255,255,255,1),rgba(255,255,255,0) 70%);--glass-hover:rgba(255,255,255,.55);--upd-mask:rgba(15,24,26,.18);--upd-bg:rgba(255,255,255,.94);--upd-line:rgba(255,255,255,.96);--upd-shadow:0 18px 44px rgba(15,35,32,.18),inset 0 1px 0 rgba(255,255,255,1);--upd-btn-ink:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1d1f;--ink:#ecf0f1;--muted:#a6b1b4;--line:#35393c;--soft:#282b2e;--green:#65d7b9;--mint:#41b59a;--blue:#779eea;--tint:rgba(101,215,185,.14);--shadow:0 10px 26px rgba(0,0,0,.45);--glass-track:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.03));--glass-track-line:rgba(255,255,255,.09);--glass-track-shadow:inset 0 1px 2px rgba(0,0,0,.30),inset 0 0 0 1px rgba(255,255,255,.045);--glass-thumb:linear-gradient(180deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,.09) 56%,rgba(255,255,255,.16) 100%);--glass-thumb-line:rgba(255,255,255,.28);--glass-thumb-shadow:inset 0 1px 0 rgba(255,255,255,.34),inset 0 -1px 1px rgba(0,0,0,.28),0 4px 12px rgba(0,0,0,.42),0 1px 2px rgba(0,0,0,.32);--glass-sheen:radial-gradient(95% 85% at 50% 0%,rgba(255,255,255,.28),rgba(255,255,255,0) 70%);--glass-hover:rgba(255,255,255,.08);--upd-mask:rgba(0,0,0,.42);--upd-bg:rgba(34,37,40,.92);--upd-line:rgba(255,255,255,.14);--upd-shadow:0 18px 44px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.16);--upd-btn-ink:#11211e}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 'Segoe UI','Microsoft YaHei UI',sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:740px;margin:auto;padding:16px 24px 18px}header,.flex,nav,button{display:flex;align-items:center}h1{font-size:17px;font-weight:650;margin:0;display:flex;gap:4px;align-items:center;min-width:0}h1>svg{color:var(--green)}header{position:relative;gap:6px}#sync{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}#sync.live:before{content:'';display:inline-block;background:var(--mint);width:7px;height:7px;border-radius:50%;margin-right:6px}
 button,select{font:inherit;color:inherit;cursor:pointer}button{border:0;background:none;justify-content:center;padding:7px;border-radius:6px;color:var(--muted)}button:hover{background:var(--soft);color:var(--ink)}button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--green)}button:disabled{opacity:.5}svg{display:block;flex-shrink:0}#refresh{width:30px;height:30px}
@@ -70,6 +70,18 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 .sub-seg button{position:relative;z-index:1;padding:2px 8px;font-size:10px;line-height:1.3;border-radius:999px;white-space:nowrap;border:0;background:transparent;color:var(--muted);transition:color .22s ease,background-color .22s ease,transform .16s ease}
 .sub-seg button:hover{color:var(--ink);background:var(--glass-hover)}
 .sub-seg button[aria-pressed="true"]{background:transparent;color:var(--ink);font-weight:600}
+.upd-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+.link-btn{padding:0;font-size:12px;color:var(--green);background:none;border:0;border-radius:4px;white-space:nowrap}
+.link-btn:hover{background:transparent;color:var(--ink);text-decoration:underline}
+.upd-mask{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:18px;background:var(--upd-mask);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.upd-card{width:100%;max-width:280px;border-radius:16px;padding:16px;background:var(--upd-bg);border:1px solid var(--upd-line);box-shadow:var(--upd-shadow);backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%)}
+.upd-card h3{margin:0;font-size:15px;font-weight:620;color:var(--ink)}
+.upd-card p{margin:7px 0 14px;font-size:12px;line-height:1.5;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere}
+.upd-actions{display:flex;justify-content:flex-end;gap:8px}
+.upd-btn{padding:5px 12px;font-size:12px;line-height:1.35;border-radius:999px;border:1px solid var(--glass-track-line);background:var(--glass-track);color:var(--muted);box-shadow:var(--glass-track-shadow)}
+.upd-btn:hover:not(:disabled){color:var(--ink);background:var(--glass-hover)}
+.upd-primary{background:var(--green);border-color:transparent;color:var(--upd-btn-ink);font-weight:600;box-shadow:0 2px 8px rgba(4,117,95,.22)}
+.upd-primary:hover:not(:disabled){background:var(--mint);color:var(--upd-btn-ink)}
 @media(max-width:330px){.mode-btn{font-size:15px;padding:3px 6px 3px 5px;gap:3px}.mode-menu{width:100%}#balanceStatus{font-size:11px}#quota h2{font-size:13px}.sub-label{font-size:10px}.sub-seg button{font-size:9.5px;padding:1.5px 6px}}
 </style></head>
 <body><main>
@@ -99,8 +111,19 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 <summary>用量说明</summary>
 <div id="quotaNotes" hidden><div id="charged"></div><div id="basis"></div></div>
 <div><div id="scope"></div><div id="source"></div></div>
+<div class="upd-row"><span id="verInfo">当前版本 v1.6.0</span><button type="button" id="updCheckBtn" class="link-btn">检查更新</button></div>
 </details>
 <details><summary>计价依据</summary><p id="explain"></p><div id="rates"></div></details></footer>
+<div id="updateMask" class="upd-mask" hidden>
+<div class="upd-card" role="dialog" aria-modal="true" aria-labelledby="updTitle">
+<h3 id="updTitle">发现新版本</h3>
+<p id="updMsg"></p>
+<div class="upd-actions">
+<button type="button" id="updLater" class="upd-btn">稍后再说</button>
+<button type="button" id="updGo" class="upd-btn upd-primary">立即更新</button>
+</div>
+</div>
+</div>
 </main>
 <script>
 'use strict';
@@ -287,14 +310,69 @@ function render(){
  });
 }
 function rSource(d){return d?.views?.[view]?.source||''}
+function renderUpdate(u){
+ if(!u)return;
+ const cur=u.current||'1.6.0';
+ const st=u.state||'idle';
+ $('updCheckBtn').hidden=st==='disabled';
+ $('updCheckBtn').disabled=st==='checking'||st==='updating';
+ if(st==='disabled')text('verInfo',`当前版本 v${cur}（离线）`);
+ else if(st==='checking')text('verInfo','正在检查更新…');
+ else if(st==='up_to_date')text('verInfo',`当前已是最新 v${cur}`);
+ else if(st==='available')text('verInfo',`发现新版本 v${u.version}`);
+ else if(st==='installed')text('verInfo',`已更新至 v${u.version}，重开生效`);
+ else text('verInfo',`当前版本 v${cur}`);
+ const show=Boolean(u.prompt)&&['available','updating','installed','error'].includes(st);
+ $('updateMask').hidden=!show;
+ if(!show)return;
+ if(st==='installed'){
+  text('updTitle',`已更新至 v${u.version}`);
+  text('updMsg','关闭重开 Token Lens（或重启 Codex）后生效。');
+  $('updLater').hidden=true;
+  $('updGo').hidden=false;$('updGo').disabled=false;
+  text('updGo','知道了');
+ }else if(st==='updating'){
+  text('updTitle',`正在更新至 v${u.version||'…'}`);
+  text('updMsg','正在下载并备份旧版本，请稍候…');
+  $('updLater').hidden=true;
+  $('updGo').hidden=false;$('updGo').disabled=true;
+  text('updGo','更新中…');
+ }else if(st==='error'){
+  text('updTitle',u.version?`更新 v${u.version} 失败`:'检查更新失败');
+  text('updMsg',u.error||'更新失败，原有版本未受影响。');
+  $('updLater').hidden=false;text('updLater','稍后再说');
+  $('updGo').hidden=!u.version;$('updGo').disabled=false;text('updGo','重试');
+ }else{
+  text('updTitle',`发现新版本 v${u.version}`);
+  text('updMsg',u.summary||'包含功能优化与问题修复。');
+  $('updLater').hidden=false;text('updLater','稍后再说');
+  $('updGo').hidden=false;$('updGo').disabled=false;text('updGo','立即更新');
+ }
+}
+async function sendUpdateAction(action){
+ try{
+  let res;
+  if(local){
+   const resp=await fetch('/update?action='+encodeURIComponent(action),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(12000)});
+   if(!resp.ok){renderUpdate({current:data?.update?.current||'1.6.0',state:'error',version:data?.update?.version,error:action==='apply'?'预览模式不支持自动安装。':'操作失败，请稍后重试。',prompt:true});return}
+   res=await resp.json();
+  }else{
+   const r=await rpc('tools/call',{name:'update_action',arguments:{action}});
+   res=r?.structuredContent;
+  }
+  if(res&&data){data.update=res;renderUpdate(res);const wait=res.state==='checking'||res.state==='updating';if(wait&&!loadingTimer)loadingTimer=setTimeout(()=>{loadingTimer=0;if(!document.hidden&&!busy)refresh()},1000)}
+ }catch{
+  if(action!=='dismiss')renderUpdate({current:data?.update?.current||'1.6.0',state:'error',version:data?.update?.version,error:'网络或本地服务暂不可用。',prompt:true});
+ }
+}
 function received(d){
  const req=requestSource(), bs=d?.billingSource;
  if(req==='api'){if(bs!=='cc'&&bs!=='api_local')return}
  else if(req!=='auto'&&bs!==req)return;
  if(!d?.views || (choice && d.selected!==choice && d.chats.some(c=>c.id===choice)))return;
  if(choice&&d.selected!==choice)choice=d.selected||'';
- data=d;text('error','');text('sync',d.at);$('sync').className='live';render();
- const stillLoading=d.quota?.state==='loading'||(d.quota?.state==='snapshot'&&d.quota?.reason==='loading');
+ data=d;text('error','');text('sync',d.at);$('sync').className='live';render();renderUpdate(d.update);
+ const stillLoading=d.quota?.state==='loading'||(d.quota?.state==='snapshot'&&d.quota?.reason==='loading')||d.update?.state==='checking'||d.update?.state==='updating';
  if(stillLoading&&!loadingTimer){loadingTimer=setTimeout(()=>{loadingTimer=0;if(!document.hidden&&!busy)refresh()},1000)}
  else if(!stillLoading&&loadingTimer){clearTimeout(loadingTimer);loadingTimer=0}
 }
@@ -319,7 +397,7 @@ async function refresh(force=false){
   const reqSrc=requestSource();
   if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+reqSrc+(reqForce?'&force=1':''),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
   else if(!ready){
-   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.5.1'},appCapabilities:{},protocolVersion:'2026-01-26'});
+   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.6.0'},appCapabilities:{},protocolVersion:'2026-01-26'});
    send({method:'ui/notifications/initialized'});ready=true;again=true;
   }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:reqSrc,force:reqForce}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
  }catch{ $('sync').className='';text('sync','未连接');text('error','暂时无法连接本地用量服务，正在重试。') }
@@ -347,6 +425,10 @@ $('modeBox').onkeydown=e=>{
   const cur=opts.indexOf(document.activeElement),next=cur<0?0:(cur+(e.key==='ArrowDown'?1:-1)+opts.length)%opts.length;opts[next].focus();
  }
 };
+$('updCheckBtn').onclick=()=>sendUpdateAction('check');
+$('updLater').onclick=()=>sendUpdateAction('dismiss');
+$('updGo').onclick=()=>{if(data?.update?.state==='installed')sendUpdateAction('dismiss');else sendUpdateAction('apply')};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('updateMask').hidden&&data?.update?.state!=='updating')sendUpdateAction('dismiss')});
 document.addEventListener('click',e=>{if(chatOpen&&!$('chatBox').contains(e.target))setChatOpen(false);if(modeOpen&&!$('modeBox').contains(e.target))setModeOpen(false)});
 for(const btn of document.querySelectorAll('nav button'))btn.onclick=()=>{view=btn.dataset.key;render()};
 function syncAllThumbs(){moveNavThumb(true);moveThumb($('apiSeg'),$('apiThumb'),'button[aria-pressed="true"]',true)}

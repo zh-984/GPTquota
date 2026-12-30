@@ -36,6 +36,13 @@ class Handler(BaseHTTPRequestHandler):
                 force = qs.get('force',['0'])[0] == '1'
                 content = json.dumps(METER.snapshot(selected,source,force)).encode('utf-8')
             mime = 'application/json'
+        elif parts.path == '/update' and self.headers.get('X-Token-Lens') == '1':
+            action = parse_qs(parts.query).get('action', [''])[0]
+            if action not in ('check', 'dismiss'):
+                return self.send_error(400)
+            with LOCK:
+                content = json.dumps(METER.updater.handle(action)).encode('utf-8')
+            mime = 'application/json'
         else:
             return self.send_error(404)
         self.server.activity = monotonic()

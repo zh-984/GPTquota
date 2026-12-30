@@ -9,6 +9,9 @@ import sqlite3
 
 from meter import TZ, WINDOW_DAYS, Meter
 from quota import AccountQuotaCache, QuotaCache, current_target, is_chatgpt_auth, local_target
+from updater import Updater
+
+VERSION = '1.6.0'
 
 DB = Path.home() / '.cc-switch' / 'cc-switch.db'
 FIELDS = ('input_cost_usd', 'cache_read_cost_usd', 'cache_creation_cost_usd', 'output_cost_usd')
@@ -78,12 +81,13 @@ def apply_ledger(db, snapshot, today):
 
 
 class Dashboard:
-    def __init__(self, db_path=DB, online=False, codex_exe=None):
+    def __init__(self, db_path=DB, online=False, codex_exe=None, updater=None):
         self.meter = Meter()
         self.db_path = db_path
         self.online = online
         self.cache = QuotaCache()
         self.account_cache = AccountQuotaCache(codex_exe)
+        self.updater = updater if updater is not None else Updater(VERSION, online=online)
 
     def _api_quota(self, has_cc, force):
         target, reason = None, None
@@ -98,6 +102,11 @@ class Dashboard:
                 except (ValueError, TypeError, AttributeError, sqlite3.Error):
                     pass
         return self.cache.get(target, force=force, reason=reason) if self.online else {'state': 'offline'}
+
+    def _attach_update(self, result):
+        self.updater.auto_check_if_due()
+        result['update'] = self.updater.status()
+        return result
 
     def snapshot(self, selected='', source='auto', force=False):
         if source not in ('local', 'api', 'api_local', 'cc', 'account', 'auto'):
@@ -125,7 +134,7 @@ class Dashboard:
             result['ccAvailable'] = False
             result['ccMissingFallback'] = False
             result['quota'] = self.account_cache.with_fallback(quota, rate_limit)
-            return result
+            return self._attach_update(result)
         if resolved == 'local':
             result = self.meter.snapshot(selected)
             rate_limit = result.pop('rateLimit', None)
@@ -140,7 +149,7 @@ class Dashboard:
             else:
                 result['quotaKind'] = 'api'
                 result['quota'] = self._api_quota(has_cc, force)
-            return result
+            return self._attach_update(result)
         result = self.meter.snapshot(selected, api_only=True)
         result.pop('rateLimit', None)
         if resolved == 'api_local':
@@ -150,7 +159,7 @@ class Dashboard:
             result['ccAvailable'] = False if not self.online else has_cc
             result['ccMissingFallback'] = (source in ('auto', 'api') and not has_cc)
             result['quota'] = self._api_quota(has_cc, force)
-            return result
+            return self._attach_update(result)
         result['views'] = {k: aggregate([]) for k in result['views']}
         target, reason = None, None
         if not has_cc:
@@ -177,4 +186,4 @@ class Dashboard:
         result['ccAvailable'] = has_cc and not result.get('ledgerUnavailable')
         result['ccMissingFallback'] = False
         result['quota'] = self.cache.get(target, force=force, reason=reason) if self.online else {'state':'offline'}
-        return result
+        return self._attach_update(result)

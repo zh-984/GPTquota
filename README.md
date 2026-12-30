@@ -94,7 +94,9 @@ cd GPTquota
 
 ## 更新与卸载
 
-更新时获取新版源码，再执行与首次安装相同的命令（若希望保持纯离线模式，请保留 `-Offline`）。安装位置为 `%LOCALAPPDATA%\TokenLens`，升级前备份到同级 `TokenLens-backups`。
+插件默认（非 `-Offline` 安装）会在**每天首次打开面板时**（北京时间）异步只读检查一次 GitHub 最新 Release；**没有新版本或检查失败时完全静默、不弹窗**，当天未打开也不后台检查。检测到新版本时会在面板居中弹出简洁确认卡片（见 [update-light-v1.6.0.png](docs/images/update-light-v1.6.0.png) / [update-dark-v1.6.0.png](docs/images/update-dark-v1.6.0.png)），点「稍后再说」当天不再提醒，点「立即更新」则仅从官方 GitHub 仓库 HTTPS 下载源码包、校验路径与版本后自动备份旧版并重装（`-Offline` 纯离线模式完全禁用联网检查；底部「用量说明」内也保留低干扰的手动「检查更新」入口）。
+
+手动更新时获取新版源码，再执行与首次安装相同的命令（若希望保持纯离线模式，请保留 `-Offline`）。安装位置为 `%LOCALAPPDATA%\TokenLens`，升级前备份到同级 `TokenLens-backups`。
 
 ```powershell
 codex plugin remove token-lens@local-token-lens

@@ -5,7 +5,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from ledger import Dashboard
+from ledger import Dashboard, VERSION
 
 URI = 'ui://token-lens/usage.html'
 MIME = 'text/html;profile=mcp-app'
@@ -14,17 +14,22 @@ _args = sys.argv[1:]
 _codex_exe = _args[_args.index('--codex') + 1] if '--codex' in _args and _args.index('--codex') + 1 < len(_args) else None
 METER = Dashboard(online='--truesota' in _args, codex_exe=_codex_exe)
 RESOURCE = {'uri': URI, 'name': 'Token Lens', 'mimeType': MIME}
-INFO = {'name': 'token-lens', 'version': '1.5.1', 'title': 'Token Lens'}
+INFO = {'name': 'token-lens', 'version': VERSION, 'title': 'Token Lens'}
 OPTIONS = {'type': 'object', 'properties': {'chat': {'type': 'string', 'maxLength': 16},
            'source': {'type':'string','enum':['auto','local','api','api_local','cc','account']},
            'force': {'type': 'boolean'}}, 'additionalProperties': False}
+UPDATE_OPTIONS = {'type': 'object', 'properties': {'action': {'type': 'string', 'enum': ['check', 'dismiss', 'apply']}},
+                  'required': ['action'], 'additionalProperties': False}
 READ_ONLY = {'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False, 'idempotentHint': True}
+UPDATE_HINTS = {'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': True, 'idempotentHint': False}
 TOOLS = [dict(name='usage_panel', title='Token Lens', description='本机 Token 用量与美元估值',
               inputSchema=OPTIONS, annotations=READ_ONLY,
               _meta={'ui': {'resourceUri': URI, 'visibility': ['app']},
                      'openai/ui': {'entrypoints': [{'type': 'global'}, {'type': 'thread'}]}}),
          dict(name='usage_refresh', title='刷新用量', description='更新本机用量汇总',
-              inputSchema=OPTIONS, annotations=READ_ONLY, _meta={'ui': {'visibility': ['app']}})]
+              inputSchema=OPTIONS, annotations=READ_ONLY, _meta={'ui': {'visibility': ['app']}}),
+         dict(name='update_action', title='检查或更新插件', description='检查、暂缓或安装 Token Lens 官方新版本',
+              inputSchema=UPDATE_OPTIONS, annotations=UPDATE_HINTS, _meta={'ui': {'visibility': ['app']}})]
 
 
 def dispatch(method, params):
@@ -46,6 +51,9 @@ def dispatch(method, params):
         args = params.get('arguments') or {}
         data = METER.snapshot(args.get('chat', ''), args.get('source','auto'), bool(args.get('force', False)))
         return {'content': [], 'structuredContent': data}
+    if method == 'tools/call' and params.get('name') == 'update_action':
+        args = params.get('arguments') or {}
+        return {'content': [], 'structuredContent': METER.updater.handle(args.get('action', ''))}
     raise LookupError
 
 
