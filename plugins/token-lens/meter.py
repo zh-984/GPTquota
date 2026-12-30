@@ -17,13 +17,41 @@ WINDOW_DAYS = 31
 CHAT_LIMIT = 30
 ROOT = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'sessions'
 # Standard USD per million: input, cache read, cache write (30 min), output.
-# https://developers.openai.com/api/docs/pricing (2026-12-13)
+# Aligned with CC Switch model_pricing (https://github.com/farion1231/cc-switch)
+# and OpenAI API pricing (https://developers.openai.com/api/docs/pricing).
+LONG_CONTEXT_THRESHOLD = 272_000
+EFFORT_SUFFIX = re.compile(r'-(?:minimal|low|medium|high|xhigh)$')
 RATES = {
-    'gpt-6.3-astra': (8, .40, 10, 40), 'gpt-6.2-astra': (8, .40, 10, 40),
-    'gpt-6.2-sol': (2, .10, 2.5, 10), 'gpt-6.1-sol': (2, .10, 2.5, 10),
-    'gpt-6.1-terra': (1, .05, 1.25, 5), 'gpt-6-astra': (10, 1, 12.5, 50),
-    'gpt-6-sol': (2, .20, 2.5, 10), 'gpt-6-luna': (.1, .01, .125, .5),
-    'gpt-5.5': (5, .50, None, 30), 'gpt-5.4': (2.5, .25, None, 15),
+    'gpt-6.3-astra': (8, .40, 10, 40),
+    'gpt-6.3-astra-healthcare': (8, .40, 10, 40),
+    'gpt-6.2-astra': (8, .40, 10, 40),
+    'gpt-6.2-astra-healthcare': (8, .40, 10, 40),
+    'gpt-6.2-sol': (2, .10, 2.5, 10),
+    'gpt-6.2-sol-healthcare': (2, .10, 2.5, 10),
+    'gpt-6.1-sol': (2, .10, 2.5, 10),
+    'gpt-6.1-sol-healthcare': (2, .10, None, 10),
+    'gpt-6.1-terra': (1, .05, 1.25, 5),
+    'gpt-6.1-terra-healthcare': (1, .05, 1.25, 5),
+    'gpt-6-astra': (10, 1, 12.5, 50),
+    'gpt-6-astra-healthcare': (10, 1, None, 50),
+    'gpt-6-sol': (2, .20, 2.5, 10),
+    'gpt-6-luna': (.1, .01, .125, .5),
+    'gpt-6-luna-healthcare': (.1, .01, .125, .5),
+    'gpt-5.5': (5, .50, None, 30),
+    'gpt-5.5-pro': (30, 0, None, 180),
+    'gpt-5.4': (2.5, .25, None, 15),
+    'gpt-5.4-mini': (.75, .075, None, 4.5),
+    'gpt-5.4-nano': (.20, .02, None, 1.25),
+    'gpt-5.4-pro': (30, 0, None, 180),
+    'gpt-5.3-codex': (1.75, .175, None, 14),
+    'gpt-5.3-codex-spark': (1.75, .175, None, 14),
+    'gpt-5.2-codex': (1.75, .175, None, 14),
+    'gpt-5.1-codex': (1.25, .125, None, 10),
+    'gpt-5.1-codex-mini': (1.25, .125, None, 10),
+    'gpt-5.1-codex-max': (1.25, .125, None, 10),
+    'gpt-5-codex': (1.25, .125, None, 10),
+    'gpt-5-codex-mini': (1.25, .125, None, 10),
+    'codex-mini': (.75, .025, None, 3),
 }
 KEYS = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens', 'total_tokens')
 ZERO = (0,) * len(KEYS)
@@ -162,15 +190,30 @@ def calls(events):
             yield stamp, turn, model, delta
 
 
+def normalize_model(model):
+    name = str(model or 'unknown').strip().removeprefix('api/').lower()
+    if name in RATES:
+        return name
+    base = EFFORT_SUFFIX.sub('', name)
+    return base if base in RATES else name
+
+
+def _uses_long_context(base_model):
+    return base_model.startswith('gpt-6') or base_model in ('gpt-5.4', 'gpt-5.5')
+
+
 def amounts(model, usage):
     inp, cache, write, out, total = usage
     buckets = (max(0, inp-cache-write), cache, write, out)
-    rates = RATES.get(model)
+    base = normalize_model(model)
+    rates = RATES.get(base)
     if not rates or inp+out != total or cache+write > inp or (write and rates[2] is None):
         return buckets, None
-    # Use the listed standard rates, like CC Switch's default price table.
-    # A provider's long-context surcharge cannot be inferred from a model alias.
-    return buckets, [Decimal(n) * Decimal(str(r or 0)) / 1000000 for n, r in zip(buckets, rates)]
+    # Match CC Switch v4.0.59+ long-context tier: >272K input (incl. cache)
+    # bills input & cache at 2x and output at 1.5x.
+    long_ctx = inp > LONG_CONTEXT_THRESHOLD and _uses_long_context(base)
+    mults = (Decimal(2), Decimal(2), Decimal(2), Decimal('1.5')) if long_ctx else (Decimal(1),) * 4
+    return buckets, [Decimal(n) * Decimal(str(r or 0)) * m / 1000000 for n, r, m in zip(buckets, rates, mults)]
 
 
 def summary(rows):
@@ -354,8 +397,15 @@ class Meter:
         periods = {'today': today, 'week': today - timedelta(days=6), 'month': today.replace(day=1)}
         views = {k: summary(r for r in dated if r[0].date() >= day) for k, day in periods.items()}
         views.update(chat=summary(rows), turn=summary([r for r in rows if start and r[0] >= start]))
+        rates_map = dict(RATES)
+        for v in views.values():
+            for m in v['models']:
+                if m not in rates_map:
+                    resolved_rate = RATES.get(normalize_model(m))
+                    if resolved_rate is not None:
+                        rates_map[m] = resolved_rate
         return dict(chats=options, selected=chosen, views=views, skipped=skipped,
-                    at=now.strftime('%H:%M:%S'), rates=RATES,
+                    at=now.strftime('%H:%M:%S'), rates=rates_map,
                     turnStart=int(start.timestamp()) if start else None,
                     last=max(r[0] for r in rows).strftime('%m/%d %H:%M:%S') if rows else '',
                     rateLimit=dict(at=latest_rate[0].timestamp(), data=latest_rate[1]) if latest_rate else None)

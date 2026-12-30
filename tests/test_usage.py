@@ -155,7 +155,7 @@ class QuotaTests(unittest.TestCase):
             self.assertIsNone(cache._data)
 
     def test_mcp_dispatch_passes_source_and_force(self):
-        self.assertEqual(lens.INFO['version'], '1.6.1')
+        self.assertEqual(lens.INFO['version'], '1.6.2')
         self.assertEqual(lens.OPTIONS['properties']['source']['enum'], ['auto', 'local', 'api', 'api_local', 'cc', 'account'])
         with patch.object(lens.METER, 'snapshot', return_value={'ok': True}) as mocked_snap:
             res = lens.dispatch('tools/call', {'name': 'usage_refresh', 'arguments': {'chat': 'abc', 'source': 'api_local', 'force': True}})

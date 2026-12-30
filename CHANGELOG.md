@@ -1,5 +1,13 @@
 # 更新记录
 
+## 1.6.2
+
+- 统一本地计费逻辑对齐 CC Switch 最新开源规则（`farion1231/cc-switch` v4.0.59+），覆盖「本地记录」「API 登录 · 本地」与「账号登录」全部本地估算路径：
+  - 新增 `> 272,000` 输入 Token（含缓存）长上下文阶梯价：对 `gpt-6*`、`gpt-5.4` 与 `gpt-5.5` 单次请求输入超过 272K 时，输入与缓存单价 **×2**，输出单价 **×1.5**（注：Codex 本地日志不包含 `service_tier`，仍无法自动恢复 `Fast 2×` 倍率）。
+  - 补全 CC Switch `model_pricing` 中缺失的 `gpt-5.4-mini / nano / pro`、`gpt-5.5-pro`、`gpt-5.x-codex` 系列、`codex-mini` 与 `gpt-6-*-healthcare` 变体单价。
+  - 新增 `normalize_model()` 剥离 `api/` 前缀与 `-minimal / -low / -medium / -high / -xhigh` 推理强度后缀匹配基础费率，并在 `计价依据` 中同步展示对应单价。
+- 更新 `计价依据` 说明与 README 口径，版本号同步升至 `1.6.2`（36 项单元测试）。
+
 ## 1.6.1
 
 - 修复一键自更新 `HTTP 415` 下载失败：`download_release_zip()` 将 `Accept` 请求头由 `application/octet-stream` 改为 `application/vnd.github+json`，单次读取超时放宽至 `30s`，并补充「可能需数十秒」进度提示。
