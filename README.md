@@ -77,7 +77,7 @@ cd GPTquota
 
 - 续接文件按同一个聊天的累计量去重，重复刷新不重复累加。缓存 Token 先从普通输入中扣除，推理输出不重复计费。使用十进制定点计算金额再输出。
 - 日期统计包括可读的辅助会话日志；有父聊天 ID 时，将子代理与审核辅助会话归到对应聊天，避免只算主聊天造成漏记。没有父聊天 ID 的辅助记录仅纳入日期统计。
-- 按调用时的模型对齐 CC Switch 最新开源计价规则（`v4.0.59+`）：补全 `gpt-5.4-mini/nano/pro`、`gpt-5.5-pro`、`gpt-5.x-codex`、`gpt-6-*-healthcare` 等单价并支持 `-minimal / -low / -medium / -high / -xhigh` 推理强度后缀归一化；对 `gpt-6*`、`gpt-5.4` 与 `gpt-5.5` 单次输入（含缓存）超过 **272K** 时按输入/缓存 **×2**、输出 **×1.5** 计算长上下文倍率。Codex 本地日志不记录 `service_tier`，因此无法自动恢复 `Fast 2×` 档位倍率；若本机 CC Switch 为旧版未开启 272K 阶梯价，对账时超 272K 请求会产生预期差额。
+- 按调用时的模型对齐 CC Switch 标准 `model_pricing` 计价表：补全 `gpt-5.4-mini/nano/pro`、`gpt-5.5-pro`、`gpt-5.x-codex`、`gpt-6-*-healthcare` 等单价并支持 `-minimal / -low / -medium / -high / -xhigh` 推理强度后缀归一化，不额外叠加 `>272K` 长上下文倍率（与本机 CC Switch `model_pricing` 记录口径一致）。Codex 本地日志不记录 `service_tier` 或 `cost_multiplier`，若 CC Switch 对某笔请求启用了倍率（如 `cost_multiplier=2`），本地估算与账本之间仍会产生对应差额。
 - 缺失的历史片段标成未计价，不按当前模型猜算。日志中没有保存的代理请求、其他电脑上的请求和额外服务费无法从本地记录恢复。未知模型保留 Token 数，显示未计价。
 
 **本地费用是估算，不能保证与 CC Switch 或服务商账单完全一致。** CC Switch 可能记录日志中缺失的请求，其费率也可以被修改。对账时应使用同一时间、同一范围和相同模型价格。本地模式不会请求 CC Switch 或服务商来补造费用数据。

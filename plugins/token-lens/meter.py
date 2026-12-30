@@ -19,7 +19,6 @@ ROOT = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'sessions'
 # Standard USD per million: input, cache read, cache write (30 min), output.
 # Aligned with CC Switch model_pricing (https://github.com/farion1231/cc-switch)
 # and OpenAI API pricing (https://developers.openai.com/api/docs/pricing).
-LONG_CONTEXT_THRESHOLD = 272_000
 EFFORT_SUFFIX = re.compile(r'-(?:minimal|low|medium|high|xhigh)$')
 RATES = {
     'gpt-6.3-astra': (8, .40, 10, 40),
@@ -198,10 +197,6 @@ def normalize_model(model):
     return base if base in RATES else name
 
 
-def _uses_long_context(base_model):
-    return base_model.startswith('gpt-6') or base_model in ('gpt-5.4', 'gpt-5.5')
-
-
 def amounts(model, usage):
     inp, cache, write, out, total = usage
     buckets = (max(0, inp-cache-write), cache, write, out)
@@ -209,11 +204,8 @@ def amounts(model, usage):
     rates = RATES.get(base)
     if not rates or inp+out != total or cache+write > inp or (write and rates[2] is None):
         return buckets, None
-    # Match CC Switch v4.0.59+ long-context tier: >272K input (incl. cache)
-    # bills input & cache at 2x and output at 1.5x.
-    long_ctx = inp > LONG_CONTEXT_THRESHOLD and _uses_long_context(base)
-    mults = (Decimal(2), Decimal(2), Decimal(2), Decimal('1.5')) if long_ctx else (Decimal(1),) * 4
-    return buckets, [Decimal(n) * Decimal(str(r or 0)) * m / 1000000 for n, r, m in zip(buckets, rates, mults)]
+    # Match CC Switch model_pricing flat unit rates (no inferred 272K surcharge).
+    return buckets, [Decimal(n) * Decimal(str(r or 0)) / 1000000 for n, r in zip(buckets, rates)]
 
 
 def summary(rows):

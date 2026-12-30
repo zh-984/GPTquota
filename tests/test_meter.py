@@ -29,18 +29,17 @@ def write_log(path, identity, usage, parent=None):
 
 
 class LocalMeterTests(unittest.TestCase):
-    def test_long_context_above_272k_and_effort_suffix_match_cc_switch(self):
-        # At or below 272K: standard flat rate.
+    def test_flat_cc_switch_pricing_above_272k_and_effort_suffix(self):
+        # Match CC Switch model_pricing flat unit rates even above 272K input.
         parts, costs = amounts('gpt-6.3-astra', (272000, 200000, 0, 1000, 273000))
         self.assertEqual(parts, (72000, 200000, 0, 1000))
         self.assertAlmostEqual(float(sum(costs)), 0.696)
-        # Above 272K input (incl. cache): input & cache x2, output x1.5.
         parts_lg, costs_lg = amounts('gpt-6.3-astra', (300000, 200000, 0, 1000, 301000))
         self.assertEqual(parts_lg, (100000, 200000, 0, 1000))
-        self.assertAlmostEqual(float(sum(costs_lg)), 1.82)
+        self.assertAlmostEqual(float(sum(costs_lg)), 0.92)
         # Suffix normalization and newly added CC Switch models.
         _, costs_suf = amounts('api/gpt-5.5-xhigh', (1000000, 0, 0, 1000000, 2000000))
-        self.assertAlmostEqual(float(sum(costs_suf)), 55.0)
+        self.assertAlmostEqual(float(sum(costs_suf)), 35.0)
         _, costs_mini = amounts('gpt-5.4-mini', (1000000, 0, 0, 1000000, 2000000))
         self.assertAlmostEqual(float(sum(costs_mini)), 5.25)
 
