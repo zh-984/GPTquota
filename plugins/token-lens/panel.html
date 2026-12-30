@@ -111,7 +111,7 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 <summary>用量说明</summary>
 <div id="quotaNotes" hidden><div id="charged"></div><div id="basis"></div></div>
 <div><div id="scope"></div><div id="source"></div></div>
-<div class="upd-row"><span id="verInfo">当前版本 v1.6.2</span><button type="button" id="updCheckBtn" class="link-btn">检查更新</button></div>
+<div class="upd-row"><span id="verInfo">当前版本 v1.6.3</span><button type="button" id="updCheckBtn" class="link-btn">检查更新</button></div>
 </details>
 <details><summary>计价依据</summary><p id="explain"></p><div id="rates"></div></details></footer>
 <div id="updateMask" class="upd-mask" hidden>
@@ -287,7 +287,7 @@ function render(){
  $('chatMenu').querySelectorAll('.picker-opt').forEach(el=>el.setAttribute('aria-selected',String(el.dataset.id===data.selected)));
  text('scope','本机 Codex · 近 31 天 · 北京时间');
  text('source',acct?`账号登录 · ${fmt(r.requests||0)} 笔可用日志`:(cc?`API 登录 · CC Switch · ${fmt(r.requests)} 笔用量记录`:(apiLocal?`API 登录 · 本地日志 · ${fmt(r.requests||0)} 笔可用日志`:`本地记录 · 全部日志 · ${fmt(r.requests||0)} 笔可用日志`)));
- text('note',acct?'仅统计本机当前账号的近 31 天日志，折算美元仅供参考。':(cc?'仅统计 CC Switch 代理账本，统计范围可能与当前 Key 不同。':(apiLocal?'仅统计 API 会话（已排除账号会话）；费用按标准单价估算，实际扣费以服务商为准。':'包含本机全部日志（含账号与 API）；费用按标准单价估算，实际扣费以服务商为准。')));
+ text('note',acct?'仅统计本机当前账号的近 31 天日志，折算美元仅供参考。':(cc?(r.exactParts===false?'含 CC Switch 倍率调整（总价与分项/本地原价不同）。':'仅统计 CC Switch 代理账本，统计范围可能与当前 Key 不同。'):(apiLocal?'仅统计 API 会话（已排除账号会话）；费用按标准单价估算，实际扣费以服务商为准。':'包含本机全部日志（含账号与 API）；费用按标准单价估算，实际扣费以服务商为准。')));
  text('explain',acct?'账号模式仅统计本机当前 ChatGPT 账号的近 31 天本地日志（自动排除第三方 API 会话与其他账号记录）；订阅按周期窗口计额，不按 Token 扣美元，下方美元参照 CC Switch 的标准模型单价表折算（支持推理强度后缀匹配，不额外叠加长上下文倍率）；日志不含服务商倍率或 Fast 档位标记，无法自动计入倍率。实时额度通过本机 Codex account/rateLimits/read 读取，离线或未登录时回退至近 31 天本地日志快照。':(cc?'按 CC Switch 的 Codex 逐笔费用汇总（仅统计近 31 天内记录，不再叠加缓存或长上下文系数）；聊天列表已过滤账号会话。历史数据以本机保留的请求明细为准。':(apiLocal?'仅统计本机近 31 天内 API 会话日志（自动排除 ChatGPT 订阅账号会话，包含第三方中转、代理与官方 API Key），续接去重后参照 CC Switch 的标准模型单价表估算（支持推理强度后缀匹配，不额外叠加长上下文倍率）。日志未记录的请求、CC Switch 倍率（cost_multiplier）或 Fast 档位可能产生差额，未知模型不猜价。':'统计本机近 31 天内全部 Codex 日志（不区分 ChatGPT 账号与 API 会话），续接去重后参照 CC Switch 的标准模型单价表估算（支持推理强度后缀匹配，不额外叠加长上下文倍率）；顶部额度跟随本机当前实际登录态显示。日志未记录的请求、倍率和折扣可能造成差额，未知模型不猜价。')));
  text('total',fmt(r.tokens));text('dlabel',some?'已计价部分 · USD':(acct?'折算价值 · USD':(cc?'记录费用 · USD':'估算费用 · USD')));
  text('dollars',some && r.unknown===r.tokens?'未计价':usd(r.usd));
@@ -314,7 +314,7 @@ function rSource(d){return d?.views?.[view]?.source||''}
 function renderUpdate(u){
  if(!u)return;
  lastUpdate=u;
- const cur=u.current||'1.6.2';
+ const cur=u.current||'1.6.3';
  const st=u.state||'idle';
  $('updCheckBtn').hidden=st==='disabled';
  $('updCheckBtn').disabled=st==='checking'||st==='updating';
@@ -358,7 +358,7 @@ async function sendUpdateAction(action){
   let res;
   if(local){
    const resp=await fetch('/update?action='+encodeURIComponent(action),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(12000)});
-   if(!resp.ok){renderUpdate({current:(lastUpdate||data?.update)?.current||'1.6.2',state:'error',errorKind:action==='apply'?'none':'check',error:action==='apply'?'预览模式不支持自动安装。':'操作失败，请稍后重试。',prompt:true});return}
+   if(!resp.ok){renderUpdate({current:(lastUpdate||data?.update)?.current||'1.6.3',state:'error',errorKind:action==='apply'?'none':'check',error:action==='apply'?'预览模式不支持自动安装。':'操作失败，请稍后重试。',prompt:true});return}
    res=await resp.json();
   }else{
    const r=await rpc('tools/call',{name:'update_action',arguments:{action}});
@@ -366,7 +366,7 @@ async function sendUpdateAction(action){
   }
   if(res){if(data)data.update=res;renderUpdate(res);const wait=res.state==='checking'||res.state==='updating';if(wait&&!loadingTimer)loadingTimer=setTimeout(()=>{loadingTimer=0;if(!document.hidden&&!busy)refresh()},1000)}
  }catch{
-  if(action!=='dismiss'){const prev=lastUpdate||data?.update;renderUpdate({current:prev?.current||'1.6.2',state:'error',errorKind:action==='check'?'check':'apply',version:action==='apply'?prev?.version:undefined,error:'网络或本地服务暂不可用。',prompt:true})}
+  if(action!=='dismiss'){const prev=lastUpdate||data?.update;renderUpdate({current:prev?.current||'1.6.3',state:'error',errorKind:action==='check'?'check':'apply',version:action==='apply'?prev?.version:undefined,error:'网络或本地服务暂不可用。',prompt:true})}
  }
 }
 function received(d){
@@ -401,7 +401,7 @@ async function refresh(force=false){
   const reqSrc=requestSource();
   if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+reqSrc+(reqForce?'&force=1':''),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
   else if(!ready){
-   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.6.2'},appCapabilities:{},protocolVersion:'2026-01-26'});
+   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.6.3'},appCapabilities:{},protocolVersion:'2026-01-26'});
    send({method:'ui/notifications/initialized'});ready=true;again=true;
   }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:reqSrc,force:reqForce}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
  }catch{ $('sync').className='';text('sync','未连接');text('error','暂时无法连接本地用量服务，正在重试。') }

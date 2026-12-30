@@ -845,7 +845,7 @@ def fetch_account_limits(codex_exe=None, timeout=8.0):
                 if isinstance(msg, dict) and msg.get('id') == target_id:
                     return msg
 
-        send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'token-lens', 'version': '1.6.2'}}})
+        send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'token-lens', 'version': '1.6.3'}}})
         init_res = recv_id(1)
         if 'error' in init_res:
             raise OSError('initialize failed')
