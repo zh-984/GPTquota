@@ -244,7 +244,9 @@ class Meter:
         self.root = root.resolve()
         self.files = {}
 
-    def snapshot(self, selected='', account_only=False, account_hash=None):
+    def snapshot(self, selected='', account_only=False, account_hash=None, api_only=False):
+        if account_only and api_only:
+            raise ValueError('Cannot filter both account and api')
         now = datetime.now(TZ)
         today = now.date()
         cutoff_day = today - timedelta(days=WINDOW_DAYS - 1)
@@ -269,6 +271,9 @@ class Meter:
                 if not (part.rate_limit is not None or part.account_hash is not None):
                     continue
                 if account_hash and part.account_hash and part.account_hash != account_hash:
+                    continue
+            elif api_only:
+                if part.provider == 'openai' and (part.rate_limit is not None or part.account_hash is not None):
                     continue
             if part.rate_limit is not None:
                 stamp, rl = part.rate_limit

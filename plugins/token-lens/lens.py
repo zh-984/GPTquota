@@ -14,9 +14,9 @@ _args = sys.argv[1:]
 _codex_exe = _args[_args.index('--codex') + 1] if '--codex' in _args and _args.index('--codex') + 1 < len(_args) else None
 METER = Dashboard(online='--truesota' in _args, codex_exe=_codex_exe)
 RESOURCE = {'uri': URI, 'name': 'Token Lens', 'mimeType': MIME}
-INFO = {'name': 'token-lens', 'version': '1.4.2', 'title': 'Token Lens'}
+INFO = {'name': 'token-lens', 'version': '1.5.0', 'title': 'Token Lens'}
 OPTIONS = {'type': 'object', 'properties': {'chat': {'type': 'string', 'maxLength': 16},
-           'source': {'type':'string','enum':['auto','local','cc','account']},
+           'source': {'type':'string','enum':['auto','local','api','api_local','cc','account']},
            'force': {'type': 'boolean'}}, 'additionalProperties': False}
 READ_ONLY = {'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False, 'idempotentHint': True}
 TOOLS = [dict(name='usage_panel', title='Token Lens', description='本机 Token 用量与美元估值',

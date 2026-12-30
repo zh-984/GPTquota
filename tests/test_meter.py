@@ -119,7 +119,8 @@ class LocalMeterTests(unittest.TestCase):
                 auto_dash = Dashboard(root / 'missing.db', online=True)
                 auto_dash.meter = Meter(sessions)
                 snap_auto = auto_dash.snapshot(source='auto', force=True)
-                self.assertEqual(snap_auto['billingSource'], 'local')
+                self.assertEqual(snap_auto['billingSource'], 'api_local')
+                self.assertEqual(snap_auto['quotaKind'], 'api')
                 self.assertTrue(snap_auto['ccMissingFallback'])
                 self.assertEqual(snap_auto['quota']['state'], 'ready')
 
@@ -419,6 +420,113 @@ class LocalMeterTests(unittest.TestCase):
             with patch.dict('os.environ', {'CODEX_HOME': str(root)}):
                 from quota import is_chatgpt_auth
                 self.assertFalse(is_chatgpt_auth(root))
+
+    def test_three_modes_isolate_api_account_and_all_local_logs(self):
+        from contextlib import closing
+        from hashlib import sha256
+        import sqlite3
+        from quota import normalize_rate_limits
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            sessions = root / 'sessions'
+            sessions.mkdir()
+            now = datetime.now(TZ)
+            day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            t1 = (day_start + timedelta(seconds=10)).isoformat()
+            t2 = (day_start + timedelta(seconds=20)).isoformat()
+            def ev(ts, kind, payload):
+                return json.dumps(dict(type=kind, timestamp=ts, payload=payload)) + '\n'
+            def write_sess(cid, cwd, provider, usage, acct=None, rl=None):
+                meta = dict(id=cid, cwd=cwd, thread_source='user', model_provider=provider)
+                if acct is not None:
+                    meta['creator_account_id'] = acct
+                body = (
+                    ev(t1, 'session_meta', meta) +
+                    ev(t1, 'event_msg', dict(type='task_started')) +
+                    ev(t1, 'turn_context', dict(model='gpt-6.3-astra')) +
+                    ev(t1, 'event_msg', dict(type='token_count', info=dict(total_token_usage=usage, last_token_usage=usage)))
+                )
+                if rl is not None:
+                    body += ev(t2, 'event_msg', dict(type='token_count', info=None, rate_limits=rl))
+                (sessions / f'rollout-2026-12-30T00-00-00-{cid}.jsonl').write_text(body, encoding='utf-8')
+            rl_codex = dict(limit_id='codex', plan_type='plus', secondary=dict(used_percent=30.0, window_minutes=10080, resets_at=int((now + timedelta(days=3)).timestamp())))
+            write_sess('00000000-0000-0000-0000-000000000011', 'acct-a', 'openai', dict(input_tokens=1000, cached_input_tokens=0, output_tokens=100, total_tokens=1100), acct='acct-A', rl=rl_codex)
+            write_sess('00000000-0000-0000-0000-000000000012', 'acct-b', 'openai', dict(input_tokens=2000, cached_input_tokens=0, output_tokens=200, total_tokens=2200), acct='acct-B', rl=rl_codex)
+            write_sess('00000000-0000-0000-0000-000000000013', 'api-relay', 'custom', dict(input_tokens=5000, cached_input_tokens=0, output_tokens=500, total_tokens=5500))
+            write_sess('00000000-0000-0000-0000-000000000014', 'api-openai', 'openai', dict(input_tokens=300, cached_input_tokens=0, output_tokens=30, total_tokens=330))
+
+            with self.assertRaises(ValueError):
+                Meter(sessions).snapshot(account_only=True, api_only=True)
+
+            db_path = root / 'cc-switch.db'
+            with closing(sqlite3.connect(db_path)) as db:
+                db.execute('create table providers (settings_config text, app_type text, is_current int)')
+                db.execute('''create table proxy_request_logs (created_at,session_id,model,pricing_model,
+                    input_tokens,cache_read_tokens,cache_creation_tokens,output_tokens,input_token_semantics,
+                    input_cost_usd,cache_read_cost_usd,cache_creation_cost_usd,output_cost_usd,total_cost_usd,app_type)''')
+                cfg = 'model_provider="cc"\n[model_providers.cc]\nbase_url="https://true-sota.com/v1"'
+                db.execute("insert into providers values (?, 'codex', 1)", (json.dumps(dict(config=cfg, auth=dict(OPENAI_API_KEY='cc-k'))),))
+                db.execute('''insert into proxy_request_logs values (?,?,'gpt-6.3-astra',null,400,0,0,40,1,
+                    '0.003','0','0','0.001','0.004','codex')''', (int(now.timestamp()), 'codex_00000000-0000-0000-0000-000000000013'))
+                db.commit()
+
+            # 1) ChatGPT signed in: 'local' shows ALL logs + account quota on top; 'api_local' shows only API logs + API quota.
+            (root / 'auth.json').write_text(json.dumps({'auth_mode': 'chatgpt'}), encoding='utf-8')
+            live_norm = normalize_rate_limits({'rateLimits': {'planType': 'plus', 'secondary': {'usedPercent': 28, 'windowDurationMins': 10080, 'resetsAt': int((now + timedelta(days=3)).timestamp())}}}, source='live')
+            with patch.dict('os.environ', {'CODEX_HOME': str(root)}), \
+                 patch('quota.fetch_account_limits', return_value=(live_norm, sha256(b'acct-A').hexdigest())):
+                dash = Dashboard(db_path, online=True)
+                dash.meter = Meter(sessions)
+                with patch('ledger.sqlite3.connect', side_effect=AssertionError('database opened')):
+                    snap_all = dash.snapshot(source='local', force=True)
+                    snap_acct = dash.snapshot(source='account', force=True)
+                    snap_api_local = dash.snapshot(source='api_local', force=True)
+                self.assertEqual(snap_all['billingSource'], 'local')
+                self.assertEqual(snap_all['quotaKind'], 'account')
+                self.assertEqual(snap_all['quota']['state'], 'ready')
+                self.assertEqual(snap_all['views']['today']['tokens'], 9130)
+                self.assertEqual(sorted(c['name'] for c in snap_all['chats']), ['acct-a', 'acct-b', 'api-openai', 'api-relay'])
+
+                self.assertEqual(snap_acct['billingSource'], 'account')
+                self.assertEqual(snap_acct['quotaKind'], 'account')
+                self.assertEqual(snap_acct['views']['today']['tokens'], 1100)
+                self.assertEqual([c['name'] for c in snap_acct['chats']], ['acct-a'])
+
+                self.assertEqual(snap_api_local['billingSource'], 'api_local')
+                self.assertEqual(snap_api_local['quotaKind'], 'api')
+                self.assertFalse(snap_api_local['ccMissingFallback'])
+                self.assertEqual(snap_api_local['views']['today']['tokens'], 5830)
+                self.assertEqual(sorted(c['name'] for c in snap_api_local['chats']), ['api-openai', 'api-relay'])
+
+                # 'api' with CC Switch installed resolves to 'cc' and filters out account chats from dropdown.
+                with patch('quota.fetch', return_value=dict(limit=50.0, used=5.0, remaining=45.0, percent=10.0, at='12:00:00')):
+                    snap_api_cc = dash.snapshot(source='api', force=True)
+                self.assertEqual(snap_api_cc['billingSource'], 'cc')
+                self.assertEqual(snap_api_cc['quotaKind'], 'api')
+                self.assertEqual(snap_api_cc['views']['today']['tokens'], 440)
+                self.assertEqual(sorted(c['name'] for c in snap_api_cc['chats']), ['api-openai', 'api-relay'])
+
+                # 'api' without CC Switch falls back to 'api_local' with ccMissingFallback=True.
+                dash_no_cc = Dashboard(root / 'missing.db', online=True)
+                dash_no_cc.meter = Meter(sessions)
+                snap_api_fallback = dash_no_cc.snapshot(source='api', force=True)
+                self.assertEqual(snap_api_fallback['billingSource'], 'api_local')
+                self.assertEqual(snap_api_fallback['quotaKind'], 'api')
+                self.assertTrue(snap_api_fallback['ccMissingFallback'])
+                self.assertEqual(snap_api_fallback['views']['today']['tokens'], 5830)
+
+            # 2) Direct API config: 'local' switches top quota card to API balance while keeping ALL logs.
+            (root / 'config.toml').write_text('model_provider="ts"\n[model_providers.ts]\nbase_url="https://true-sota.com/v1"\n', encoding='utf-8')
+            (root / 'auth.json').write_text('{"OPENAI_API_KEY":"direct-k"}', encoding='utf-8')
+            with patch.dict('os.environ', {'CODEX_HOME': str(root)}), \
+                 patch('quota.fetch', return_value=dict(limit=20.0, used=2.0, remaining=18.0, percent=10.0, at='12:01:00')):
+                dash_api = Dashboard(root / 'missing.db', online=True)
+                dash_api.meter = Meter(sessions)
+                snap_local_api = dash_api.snapshot(source='local', force=True)
+            self.assertEqual(snap_local_api['billingSource'], 'local')
+            self.assertEqual(snap_local_api['quotaKind'], 'api')
+            self.assertEqual(snap_local_api['quota']['remaining'], 18.0)
+            self.assertEqual(snap_local_api['views']['today']['tokens'], 9130)
 
 
 if __name__=='__main__':

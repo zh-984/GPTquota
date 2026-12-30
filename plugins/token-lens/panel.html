@@ -55,10 +55,16 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 .mode-check{opacity:0;color:var(--ink);flex-shrink:0}
 .mode-opt[aria-checked="true"] .mode-check{opacity:1}
 #balanceStatus{font-size:12px;color:var(--muted);white-space:nowrap;flex-shrink:0}
-@media(max-width:330px){.mode-btn{font-size:15px;padding:3px 6px 3px 5px;gap:3px}.mode-menu{width:100%}#balanceStatus{font-size:11px}#quota h2{font-size:13px}}
+.sub-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 8px}
+.sub-label{font-size:12px;color:var(--muted);white-space:nowrap}
+.sub-seg{display:inline-flex;align-items:center;gap:2px;background:var(--soft);padding:2px;border-radius:7px}
+.sub-seg button{padding:2px 9px;font-size:12px;line-height:1.4;border-radius:5px;white-space:nowrap;border:1px solid transparent;color:var(--muted)}
+.sub-seg button:hover{color:var(--ink);background:transparent}
+.sub-seg button[aria-pressed="true"]{background:var(--bg);color:var(--ink);border-color:var(--line);box-shadow:0 1px 2px #0001;font-weight:600}
+@media(max-width:330px){.mode-btn{font-size:15px;padding:3px 6px 3px 5px;gap:3px}.mode-menu{width:100%}#balanceStatus{font-size:11px}#quota h2{font-size:13px}.sub-label,.sub-seg button{font-size:11px}.sub-seg button{padding:2px 7px}}
 </style></head>
 <body><main>
-<header><h1><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg><span id="modeBox" class="mode-box"><button id="modeBtn" type="button" class="mode-btn" aria-haspopup="menu" aria-expanded="false" aria-label="切换登录方式与数据来源" title="切换 API 登录或账号登录">Token Lens<svg class="mode-chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="modeMenu" class="mode-menu" role="menu" aria-label="选择登录方式与数据来源" hidden><button type="button" class="mode-opt" role="menuitemradio" data-source="local" aria-checked="false"><span class="mode-copy"><strong>API · 本地记录</strong><small>本地日志估算与 API 余额</small></span><svg class="mode-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button><button type="button" class="mode-opt" role="menuitemradio" data-source="cc" aria-checked="false"><span class="mode-copy"><strong>API · CC Switch</strong><small>请求账本与服务商余额</small></span><svg class="mode-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button><button type="button" class="mode-opt" role="menuitemradio" data-source="account" aria-checked="false"><span class="mode-copy"><strong>账号登录</strong><small>周额度与当前账号 Token</small></span><svg class="mode-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></span></span></h1><span id="sync" role="status">正在读取</span><button id="refresh" title="刷新用量" aria-label="刷新用量"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button></header>
+<header><h1><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg><span id="modeBox" class="mode-box"><button id="modeBtn" type="button" class="mode-btn" aria-haspopup="menu" aria-expanded="false" aria-label="切换统计模式与登录方式" title="切换统计模式与登录方式">Token Lens<svg class="mode-chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="modeMenu" class="mode-menu" role="menu" aria-label="选择统计模式与登录方式" hidden><button type="button" class="mode-opt" role="menuitemradio" data-source="local" aria-checked="false"><span class="mode-copy"><strong>本地记录</strong><small>本机全部日志（含账号与 API）</small></span><svg class="mode-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button><button type="button" class="mode-opt" role="menuitemradio" data-source="api" aria-checked="false"><span class="mode-copy"><strong>API 登录</strong><small>仅 API 用量与余额</small></span><svg class="mode-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button><button type="button" class="mode-opt" role="menuitemradio" data-source="account" aria-checked="false"><span class="mode-copy"><strong>账号登录</strong><small>周额度与当前账号用量</small></span><svg class="mode-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></span></span></h1><span id="sync" role="status">正在读取</span><button id="refresh" title="刷新用量" aria-label="刷新用量"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button></header>
 <section id="quota" aria-label="当前额度">
 <div class="flex quota-head"><h2><span id="providerName">API 额度</span></h2><span id="balanceStatus">正在读取</span></div>
 <div id="balanceInfo" hidden>
@@ -68,6 +74,7 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 </div>
 <div id="accountInfo" hidden></div></section>
 <nav aria-label="统计范围"><button data-key="chat">聊天</button><button data-key="turn">最近一轮</button><button data-key="today" aria-pressed="true">今天</button><button data-key="week">近 7 天</button><button data-key="month">本月</button></nav>
+<div id="apiSourceBar" class="sub-bar" hidden><span class="sub-label">API 来源</span><div class="sub-seg" role="group" aria-label="API 数据来源"><button type="button" data-api-source="cc" aria-pressed="false">CC Switch</button><button type="button" data-api-source="local" aria-pressed="false">本地</button></div></div>
 <div id="chatBox" class="picker" hidden>
 <button id="chatBtn" type="button" class="picker-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="选择聊天"><span id="chatCurrent" class="picker-name">最近活动的聊天</span><span id="chatMeta" class="picker-meta"></span><svg class="picker-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
 <div id="chatMenu" class="picker-menu" role="listbox" aria-label="近 31 天聊天列表" hidden></div>
@@ -92,9 +99,20 @@ const $ = id => document.getElementById(id), text = (id,s) => {$(id).textContent
 const fmt=n=>n.toLocaleString('en-US'), pctFmt=n=>Number.isInteger(n)?String(n):n.toFixed(1), money=(n,u)=>{const s=u==='CNY'?'¥':'$',a=Math.abs(n);return (n<0?'-':'')+s+a.toFixed(a>0&&a<.01?4:2)}, usd=n=>money(n,'USD');
 const colors=['var(--mint)','var(--blue)','var(--rose)','var(--warm)'];
 let view='today', data=null, choice='', optionsKey='', busy=false, again=false, forceNext=false, loadingTimer=0, chatOpen=false, modeOpen=false;
-let billing='auto';
-try{const saved=localStorage.getItem('token-lens-source');if(['local','cc','account'].includes(saved))billing=saved}catch{}
-function renderAccountQuota(q){
+let billing='auto', apiSource='';
+try{
+ const saved=localStorage.getItem('token-lens-source');
+ const savedApi=localStorage.getItem('token-lens-api-source');
+ if(['cc','local'].includes(savedApi))apiSource=savedApi;
+ if(saved==='cc'){billing='api';apiSource='cc';try{localStorage.setItem('token-lens-source','api');localStorage.setItem('token-lens-api-source','cc')}catch{}}
+ else if(['local','api','account'].includes(saved))billing=saved;
+}catch{}
+function requestSource(){
+ if(billing==='api')return apiSource==='cc'?'cc':(apiSource==='local'?'api_local':'api');
+ return billing;
+}
+function modeOf(src){return (src==='cc'||src==='api_local')?'api':(src||'local')}
+function renderAccountQuota(q,acctMode){
  $('balanceInfo').hidden=true;
  const wins=q.windows||[], show=['ready','stale','snapshot'].includes(q.state)&&(wins.length>0||q.credits!=null||q.accountUsage!=null);
  $('accountInfo').hidden=!show;
@@ -137,11 +155,11 @@ function renderAccountQuota(q){
  const cr=q.credits;
  text('charged',cr?(cr.unlimited?'账号 Credits：不限额度':(cr.balance!=null?`账号 Credits 余额 $${Number(cr.balance).toFixed(2)}`:'')):'');
  const logNote=q.reason==='not_signed_in'?'当前未登录 ChatGPT 账号，显示近 31 天日志快照；可能滞后于实时额度。':(q.reason==='offline'?'纯离线模式，显示近 31 天日志快照；可能滞后于实时额度。':'当前为近 31 天日志快照，可能滞后于实时额度。');
- text('basis',q.source==='live'?(au?'实时读取自本机 Codex 账号额度；全账号 Token 仅统计本月/近 31 天（按服务端每日桶口径），下方为本机当前账号日志。':'实时读取自本机 Codex 账号额度，重置时间按北京时间。'):logNote);
+ text('basis',q.source==='live'?(au?`实时读取自本机 Codex 账号额度；全账号 Token 仅统计本月/近 31 天（按服务端每日桶口径），下方为${acctMode?'本机当前账号日志':'本机全部日志（含账号与 API）'}。`:'实时读取自本机 Codex 账号额度，重置时间按北京时间。'):logNote);
  return true;
 }
-function renderBalance(q,ccMissing,acct){
- if(acct)return renderAccountQuota(q);
+function renderBalance(q,ccMissing,acctQuota,acctMode){
+ if(acctQuota)return renderAccountQuota(q,acctMode);
  $('accountInfo').hidden=true;
  const show=['ready','stale'].includes(q.state);
  $('balanceInfo').hidden=!show;
@@ -183,15 +201,22 @@ function setChatOpen(open){
 function syncModeChecks(src){
  $('modeMenu').querySelectorAll('.mode-opt').forEach(el=>el.setAttribute('aria-checked',String(el.dataset.source===src)));
 }
+function syncApiSeg(sub){
+ $('apiSourceBar').querySelectorAll('button[data-api-source]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.apiSource===sub)));
+}
 function render(){
  const single=['chat','turn'].includes(view);
  $('scope').hidden=single; $('chatBox').hidden=!single; if(!single&&chatOpen)setChatOpen(false);
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(view===b.dataset.key)));
  if(!data)return;
- syncModeChecks(data.billingSource||'local');
+ const bs=data.billingSource||'local', mode=modeOf(bs), apiMode=mode==='api', apiLocal=bs==='api_local';
+ const acct=bs==='account', cc=rSource(data)==='cc', ccMiss=cc&&!data.ccAvailable;
+ const acctQuota=(data.quotaKind||(acct?'account':'api'))==='account';
+ syncModeChecks(mode);
+ $('apiSourceBar').hidden=!apiMode;
+ if(apiMode)syncApiSeg(bs==='cc'?'cc':'local');
  const r=data.views[view], some=r.unknown>0;
- const acct=data.billingSource==='account', cc=r.source==='cc', ccMiss=cc&&!data.ccAvailable;
- const quotaShown=renderBalance(data.quota||{state:'offline'}, ccMiss&&data.ccInstalled===false, acct);
+ const quotaShown=renderBalance(data.quota||{state:'offline'}, ccMiss&&data.ccInstalled===false, acctQuota, acct);
  const chats=data.chats||[], key=JSON.stringify(chats);
  if(key!==optionsKey){
   optionsKey=key;const prevTop=$('chatMenu').scrollTop;
@@ -213,14 +238,14 @@ function render(){
  }
  $('chatMenu').querySelectorAll('.picker-opt').forEach(el=>el.setAttribute('aria-selected',String(el.dataset.id===data.selected)));
  text('scope','本机 Codex · 近 31 天 · 北京时间');
- text('source',acct?`账号登录 · ${fmt(r.requests||0)} 笔可用日志`:(cc?`CC Switch · ${fmt(r.requests)} 笔用量记录`:`本地记录 · ${fmt(r.requests||0)} 笔可用日志`));
- text('note',acct?'仅统计本机当前账号的近 31 天日志，折算美元仅供参考。':(cc?'依据 CC Switch 记录，统计范围可能与当前 Key 不同。':'包含可归属的辅助日志；费用按标准单价估算，实际扣费以服务商为准。'));
- text('explain',acct?'账号模式仅统计本机当前 ChatGPT 账号的近 31 天本地日志（自动排除第三方 API 会话与其他账号记录）；订阅按周期窗口计额，不按 Token 扣美元，下方美元仅按内置标准单价折算参考。实时额度通过本机 Codex account/rateLimits/read 读取，离线或未登录时回退至近 31 天本地日志快照。':(cc?'按 CC Switch 的 Codex 逐笔费用汇总（仅统计近 31 天内记录，不再叠加缓存或长上下文系数）。历史数据以本机保留的请求明细为准。':'本地日志仅扫描近 31 天并续接去重，按每次调用的模型、缓存和输出计费；下列是每百万 Token 的标准美元单价。日志未记录的请求、服务商倍率和折扣可能产生差额，未知模型不猜价。'));
+ text('source',acct?`账号登录 · ${fmt(r.requests||0)} 笔可用日志`:(cc?`API 登录 · CC Switch · ${fmt(r.requests)} 笔用量记录`:(apiLocal?`API 登录 · 本地日志 · ${fmt(r.requests||0)} 笔可用日志`:`本地记录 · 全部日志 · ${fmt(r.requests||0)} 笔可用日志`)));
+ text('note',acct?'仅统计本机当前账号的近 31 天日志，折算美元仅供参考。':(cc?'仅统计 CC Switch 代理账本，统计范围可能与当前 Key 不同。':(apiLocal?'仅统计 API 会话（已排除账号会话）；费用按标准单价估算，实际扣费以服务商为准。':'包含本机全部日志（含账号与 API）；费用按标准单价估算，实际扣费以服务商为准。')));
+ text('explain',acct?'账号模式仅统计本机当前 ChatGPT 账号的近 31 天本地日志（自动排除第三方 API 会话与其他账号记录）；订阅按周期窗口计额，不按 Token 扣美元，下方美元仅按内置标准单价折算参考。实时额度通过本机 Codex account/rateLimits/read 读取，离线或未登录时回退至近 31 天本地日志快照。':(cc?'按 CC Switch 的 Codex 逐笔费用汇总（仅统计近 31 天内记录，不再叠加缓存或长上下文系数）；聊天列表已过滤账号会话。历史数据以本机保留的请求明细为准。':(apiLocal?'仅统计本机近 31 天内 API 会话日志（自动排除 ChatGPT 订阅账号会话，包含第三方中转、代理与官方 API Key），续接去重后按标准短上下文美元单价估算。日志未记录的请求、服务商倍率和折扣可能产生差额，未知模型不猜价。':'统计本机近 31 天内全部 Codex 日志（不区分 ChatGPT 账号与 API 会话），续接去重后按标准短上下文美元单价估算；顶部额度跟随本机当前实际登录态显示。日志未记录的请求、服务商倍率和折扣可能造成差额，未知模型不猜价。')));
  text('total',fmt(r.tokens));text('dlabel',some?'已计价部分 · USD':(acct?'折算价值 · USD':(cc?'记录费用 · USD':'估算费用 · USD')));
  text('dollars',some && r.unknown===r.tokens?'未计价':usd(r.usd));
- const ccErr=ccMiss?(data.ccInstalled===false?'未检测到 CC Switch，无法读取账本与额度，请切回本地记录。':'CC Switch 数据库暂时无法读取，请切回本地记录。'):'';
- const acctErr=acct&&data.quota?.reason==='not_signed_in'&&!quotaShown?'当前未登录 ChatGPT 账号，请先在 Codex 登录或切回 API 模式。':(acct&&data.quota?.limited?'当前账号已触发额度限制，等待重置后恢复。':'');
- text('warning',[data.ccMissingFallback?'未检测到 CC Switch，已切至本地记录。':'',ccErr,acctErr,some?`${fmt(r.unknown)} 个 Token 缺少模型或费率，已排除。`:'',data.skipped?`${data.skipped} 份本地记录暂时无法读取。`:'',!r.tokens&&!ccMiss?'所选范围暂无用量记录。':''].filter(Boolean).join(' '));
+ const ccErr=ccMiss?(data.ccInstalled===false?'未检测到 CC Switch，无法读取账本与额度，请切至本地。':'CC Switch 数据库暂时无法读取，请切至本地。'):'';
+ const acctErr=acctQuota&&data.quota?.reason==='not_signed_in'&&!quotaShown?(acct?'当前未登录 ChatGPT 账号，请先在 Codex 登录或切回 API 模式。':'当前未登录 ChatGPT 账号，暂时无法读取实时周额度。'):(acctQuota&&data.quota?.limited?'当前账号已触发额度限制，等待重置后恢复。':'');
+ text('warning',[data.ccMissingFallback?'未检测到 CC Switch，已切至本地 API 记录。':'',ccErr,acctErr,some?`${fmt(r.unknown)} 个 Token 缺少模型或费率，已排除。`:'',data.skipped?`${data.skipped} 份本地记录暂时无法读取。`:'',!r.tokens&&!ccMiss?'所选范围暂无用量记录。':''].filter(Boolean).join(' '));
  text('stamp',single && data.last?`最近记录 ${data.last} · `:'');
  const [input,cached,write]=r.parts;
  text('hit',input+cached+write?'缓存命中 '+(100*cached/(input+cached+write)).toFixed(1)+'%':'');
@@ -237,8 +262,11 @@ function render(){
   const [a,b,c,d]=rates,p=document.createElement('p');p.textContent=`${model}：输入 $${a}，缓存读取 $${b}，输出 $${d}`+(c?`，缓存写入 $${c}`:'');$('rates').append(p);
  });
 }
+function rSource(d){return d?.views?.[view]?.source||''}
 function received(d){
- if(billing!=='auto'&&d?.billingSource!==billing)return;
+ const req=requestSource(), bs=d?.billingSource;
+ if(req==='api'){if(bs!=='cc'&&bs!=='api_local')return}
+ else if(req!=='auto'&&bs!==req)return;
  if(!d?.views || (choice && d.selected!==choice && d.chats.some(c=>c.id===choice)))return;
  if(choice&&d.selected!==choice)choice=d.selected||'';
  data=d;text('error','');text('sync',d.at);$('sync').className='live';render();
@@ -264,11 +292,12 @@ async function refresh(force=false){
  if(busy){again=true;return}busy=true;$('refresh').disabled=true;
  const reqForce=forceNext;forceNext=false;
  try{
-  if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+billing+(reqForce?'&force=1':''),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
+  const reqSrc=requestSource();
+  if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+reqSrc+(reqForce?'&force=1':''),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
   else if(!ready){
-   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.4.2'},appCapabilities:{},protocolVersion:'2026-01-26'});
+   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.5.0'},appCapabilities:{},protocolVersion:'2026-01-26'});
    send({method:'ui/notifications/initialized'});ready=true;again=true;
-  }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:billing,force:reqForce}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
+  }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:reqSrc,force:reqForce}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
  }catch{ $('sync').className='';text('sync','未连接');text('error','暂时无法连接本地用量服务，正在重试。') }
  finally{busy=false;$('refresh').disabled=false;if(again){again=false;refresh()}}
 }
@@ -284,7 +313,8 @@ $('chatBox').onkeydown=e=>{
  }
 };
 $('modeBtn').onclick=e=>{e.stopPropagation();setModeOpen(!modeOpen)};
-$('modeMenu').onclick=e=>{const opt=e.target.closest('.mode-opt');if(!opt)return;billing=opt.dataset.source;syncModeChecks(billing);try{localStorage.setItem('token-lens-source',billing)}catch{}setModeOpen(false);refresh()};
+$('modeMenu').onclick=e=>{const opt=e.target.closest('.mode-opt');if(!opt)return;billing=opt.dataset.source;syncModeChecks(billing);$('apiSourceBar').hidden=billing!=='api';if(billing==='api'&&apiSource)syncApiSeg(apiSource);try{localStorage.setItem('token-lens-source',billing)}catch{}setModeOpen(false);refresh()};
+$('apiSourceBar').onclick=e=>{const btn=e.target.closest('button[data-api-source]');if(!btn)return;const next=btn.dataset.apiSource;apiSource=next;billing='api';try{localStorage.setItem('token-lens-source','api');localStorage.setItem('token-lens-api-source',next)}catch{}syncModeChecks('api');syncApiSeg(next);refresh()};
 $('modeBox').onkeydown=e=>{
  if(e.key==='Escape'&&modeOpen){e.preventDefault();setModeOpen(false);$('modeBtn').focus();return}
  if(e.key==='ArrowDown'||e.key==='ArrowUp'){

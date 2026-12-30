@@ -85,8 +85,22 @@ class Dashboard:
         self.cache = QuotaCache()
         self.account_cache = AccountQuotaCache(codex_exe)
 
+    def _api_quota(self, has_cc, force):
+        target, reason = None, None
+        if self.online:
+            target, reason = local_target()
+            if target is None and reason == 'proxy' and has_cc:
+                try:
+                    with closing(sqlite3.connect(self.db_path.as_uri()+'?mode=ro', uri=True, timeout=.3)) as db:
+                        db.execute('PRAGMA query_only=ON')
+                        db.execute('BEGIN')
+                        target, reason = current_target(db)
+                except (ValueError, TypeError, AttributeError, sqlite3.Error):
+                    pass
+        return self.cache.get(target, force=force, reason=reason) if self.online else {'state': 'offline'}
+
     def snapshot(self, selected='', source='auto', force=False):
-        if source not in ('local', 'cc', 'account', 'auto'):
+        if source not in ('local', 'api', 'api_local', 'cc', 'account', 'auto'):
             raise ValueError('Unknown billing source')
         has_cc = self.db_path.is_file()
         if source == 'auto':
@@ -95,7 +109,9 @@ class Dashboard:
             elif has_cc:
                 resolved = 'cc'
             else:
-                resolved = 'local'
+                resolved = 'api_local'
+        elif source == 'api':
+            resolved = 'cc' if has_cc else 'api_local'
         else:
             resolved = source
         if resolved == 'account':
@@ -104,33 +120,39 @@ class Dashboard:
             result = self.meter.snapshot(selected, account_only=True, account_hash=acct_hash)
             rate_limit = result.pop('rateLimit', None)
             result['billingSource'] = 'account'
+            result['quotaKind'] = 'account'
             result['ccInstalled'] = has_cc
             result['ccAvailable'] = False
             result['ccMissingFallback'] = False
             result['quota'] = self.account_cache.with_fallback(quota, rate_limit)
             return result
-        result = self.meter.snapshot(selected)
-        result.pop('rateLimit', None)
-        use_cc = resolved == 'cc'
-        target, reason = None, None
-        if not use_cc:
-            if self.online:
-                target, reason = local_target()
-                if target is None and reason == 'proxy' and has_cc:
-                    try:
-                        with closing(sqlite3.connect(self.db_path.as_uri()+'?mode=ro', uri=True, timeout=.3)) as db:
-                            db.execute('PRAGMA query_only=ON')
-                            db.execute('BEGIN')
-                            target, reason = current_target(db)
-                    except (ValueError, TypeError, AttributeError, sqlite3.Error):
-                        pass
+        if resolved == 'local':
+            result = self.meter.snapshot(selected)
+            rate_limit = result.pop('rateLimit', None)
             result['billingSource'] = 'local'
             result['ccInstalled'] = has_cc
+            result['ccAvailable'] = False
+            result['ccMissingFallback'] = False
+            if is_chatgpt_auth():
+                quota = self.account_cache.get(online=self.online, fallback=None, force=force)
+                result['quotaKind'] = 'account'
+                result['quota'] = self.account_cache.with_fallback(quota, rate_limit)
+            else:
+                result['quotaKind'] = 'api'
+                result['quota'] = self._api_quota(has_cc, force)
+            return result
+        result = self.meter.snapshot(selected, api_only=True)
+        result.pop('rateLimit', None)
+        if resolved == 'api_local':
+            result['billingSource'] = 'api_local'
+            result['quotaKind'] = 'api'
+            result['ccInstalled'] = has_cc
             result['ccAvailable'] = False if not self.online else has_cc
-            result['ccMissingFallback'] = (source == 'auto' and not has_cc)
-            result['quota'] = self.cache.get(target, force=force, reason=reason) if self.online else {'state':'offline'}
+            result['ccMissingFallback'] = (source in ('auto', 'api') and not has_cc)
+            result['quota'] = self._api_quota(has_cc, force)
             return result
         result['views'] = {k: aggregate([]) for k in result['views']}
+        target, reason = None, None
         if not has_cc:
             result['ledgerUnavailable'] = True
             reason = 'no_cc'
@@ -150,6 +172,7 @@ class Dashboard:
                 result['ledgerUnavailable'] = True
                 reason = reason or 'db_error'
         result['billingSource'] = 'cc'
+        result['quotaKind'] = 'api'
         result['ccInstalled'] = has_cc
         result['ccAvailable'] = has_cc and not result.get('ledgerUnavailable')
         result['ccMissingFallback'] = False
