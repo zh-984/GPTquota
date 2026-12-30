@@ -6,11 +6,11 @@
 
 ## 界面预览
 
-| API 登录：内置来源切换（浅色） | 顶部三模式菜单：深色展开态 | 账号登录：周额度与全账号本月 |
+| API 登录：液态切换与右对齐费用（浅色） | 顶部三模式菜单：深色展开态 | 账号登录：周额度与全账号本月 |
 | :---: | :---: | :---: |
-| <img src="docs/images/api-light-v1.5.0.png" width="240" alt="API 登录模式，顶部展示余额，下方内置 CC Switch 与本地二选一开关"> | <img src="docs/images/menu-dark-v1.5.0.png" width="240" alt="顶部 Token Lens 圆角菜单深色展开态，包含本地记录、API 登录与账号登录三项"> | <img src="docs/images/account-light-v1.4.2.png" width="240" alt="账号登录模式，展示周额度、5 小时额度、全账号本月与本机当前账号 Token 用量"> |
+| <img src="docs/images/api-light-v1.5.1.png" width="240" alt="API 登录模式，液态玻璃日期栏与迷你来源切换，费用右对齐"> | <img src="docs/images/menu-dark-v1.5.0.png" width="240" alt="顶部 Token Lens 圆角菜单深色展开态，包含本地记录、API 登录与账号登录三项"> | <img src="docs/images/account-light-v1.4.2.png" width="240" alt="账号登录模式，展示周额度、5 小时额度、全账号本月与本机当前账号 Token 用量"> |
 
-截图使用虚构的项目名和账单数据（v1.5.0 新增 `API 来源` 胶囊开关与纯 API 过滤，浅色菜单展开态见 [menu-light-v1.5.0.png](docs/images/menu-light-v1.5.0.png)，深色 API 态见 [api-dark-v1.5.0.png](docs/images/api-dark-v1.5.0.png)）。**顶部始终显示当前模式对应的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及服务商今日扣费、剩余 Token 换算或账号 Credits 余额说明。
+截图使用虚构的项目名和账单数据（v1.5.1 将日期栏与 `API 来源` 切换升级为浅透液态玻璃滑动胶囊并右对齐费用，深色 API 态见 [api-dark-v1.5.1.png](docs/images/api-dark-v1.5.1.png)，浅色菜单展开态见 [menu-light-v1.5.0.png](docs/images/menu-light-v1.5.0.png)）。**顶部始终显示当前模式对应的额度**，切换聊天或日期只会改变下方统计。底部「用量说明」默认收起，展开后可查看统计范围、数据来源，以及服务商今日扣费、剩余 Token 换算或账号 Credits 余额说明。
 
 在 **顶部 `Token Lens ⌄` 标题菜单**中选择「本地记录」「API 登录」或「账号登录」，所有日期页签都使用所选模式，板块间距保持一致。浏览器允许本地存储时会记住主模式与 `API 来源` 子选择（旧版保存的 `cc` 会自动迁移至 `API 登录 → CC Switch`）。第一次打开时若检测到 `auth.json` 为 `chatgpt` 登录态且未配置自定义第三方 `model_provider`，自动选为「账号登录」；否则进入「API 登录」（已安装 CC Switch 默认选中 `CC Switch`，**未安装时自动切至 `本地` 并提示「未检测到 CC Switch，已切至本地 API 记录。」**）。三种模式严格区分统计范围：
 - **本地记录**（`local`）：扫描近 31 天 `~/.codex/sessions` 全部日志（**包含 ChatGPT 账号与 API 会话**），不读 `cc-switch.db` 账本；顶部额度跟随本机当前实际登录态显示对应周额度或 API 余额。

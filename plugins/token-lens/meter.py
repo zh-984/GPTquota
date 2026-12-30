@@ -255,6 +255,9 @@ class Meter:
         groups, names, seen, parents, helpers = defaultdict(list), {}, set(), {}, set()
         rate_codex = None
         rate_any = None
+        loaded = []
+        thread_meta = {}
+        parent_map = {}
         for real, thread_id in candidates:
             if real in seen:
                 continue
@@ -265,15 +268,50 @@ class Meter:
             except (OSError, RuntimeError):
                 skipped += 1
                 continue
-            if account_only:
-                if part.provider != 'openai':
-                    continue
-                if not (part.rate_limit is not None or part.account_hash is not None):
-                    continue
-                if account_hash and part.account_hash and part.account_hash != account_hash:
-                    continue
-            elif api_only:
-                if part.provider == 'openai' and (part.rate_limit is not None or part.account_hash is not None):
+            key = sha256(thread_id.encode()).hexdigest()[:16]
+            loaded.append((key, part))
+            if part.hidden and isinstance(part.parent, str):
+                parent_map[key] = sha256(part.parent.encode()).hexdigest()[:16]
+            prev = thread_meta.get(key)
+            if prev is None:
+                thread_meta[key] = [part.provider, part.rate_limit is not None, part.account_hash]
+            else:
+                if prev[0] is None and part.provider is not None:
+                    prev[0] = part.provider
+                if part.rate_limit is not None:
+                    prev[1] = True
+                if prev[2] is None and part.account_hash is not None:
+                    prev[2] = part.account_hash
+        self.files = {path: obj for path, obj in self.files.items() if path in seen}
+
+        def resolve_meta(key):
+            prov, has_rl, ah = thread_meta.get(key, (None, False, None))
+            cur, visited = key, {key}
+            while prov in (None, 'openai') and not has_rl and ah is None and cur in parent_map:
+                nxt = parent_map[cur]
+                if nxt in visited or nxt not in thread_meta:
+                    break
+                visited.add(nxt)
+                p_prov, p_rl, p_ah = thread_meta[nxt]
+                if p_prov is not None:
+                    prov = p_prov
+                has_rl = has_rl or p_rl
+                if ah is None and p_ah is not None:
+                    ah = p_ah
+                cur = nxt
+            return prov, has_rl, ah
+
+        resolved = {key: resolve_meta(key) for key in thread_meta}
+        for key, part in loaded:
+            if account_only or api_only:
+                prov, has_rl, ah = resolved[key]
+                is_acct = prov == 'openai' and (has_rl or ah is not None)
+                if account_only:
+                    if not is_acct:
+                        continue
+                    if account_hash and ah and ah != account_hash:
+                        continue
+                elif api_only and is_acct:
                     continue
             if part.rate_limit is not None:
                 stamp, rl = part.rate_limit
@@ -283,14 +321,12 @@ class Meter:
                             rate_codex = (stamp, rl)
                     elif rate_any is None or stamp >= rate_any[0]:
                         rate_any = (stamp, rl)
-            key = sha256(thread_id.encode()).hexdigest()[:16]
             groups[key].extend(part.records)
             names[key] = part.project or names.get(key) or '本地聊天'
             if part.hidden:
                 helpers.add(key)
                 if isinstance(part.parent, str):
                     parents[key] = sha256(part.parent.encode()).hexdigest()[:16]
-        self.files = {path: obj for path, obj in self.files.items() if path in seen}
         latest_rate = rate_codex or rate_any
         by_chat = {key: list(calls(rows)) for key, rows in groups.items()}
         active = {}

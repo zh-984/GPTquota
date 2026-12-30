@@ -528,6 +528,72 @@ class LocalMeterTests(unittest.TestCase):
             self.assertEqual(snap_local_api['quota']['remaining'], 18.0)
             self.assertEqual(snap_local_api['views']['today']['tokens'], 9130)
 
+    def test_helper_and_resume_inherit_parent_account_classification(self):
+        from hashlib import sha256
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            now = datetime.now(TZ)
+            day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            t1 = (day_start + timedelta(seconds=10)).isoformat()
+            t2 = (day_start + timedelta(seconds=20)).isoformat()
+            def ev(ts, kind, payload):
+                return json.dumps(dict(type=kind, timestamp=ts, payload=payload)) + '\n'
+            parent_id = '00000000-0000-0000-0000-000000000101'
+            helper_id = '00000000-0000-0000-0000-000000000102'
+            api_id = '00000000-0000-0000-0000-000000000103'
+            u1 = dict(input_tokens=1000, cached_input_tokens=0, output_tokens=100, total_tokens=1100)
+            u2 = dict(input_tokens=1500, cached_input_tokens=0, output_tokens=150, total_tokens=1650)
+            uh = dict(input_tokens=200, cached_input_tokens=0, output_tokens=20, total_tokens=220)
+            ua = dict(input_tokens=400, cached_input_tokens=0, output_tokens=40, total_tokens=440)
+            rl = dict(limit_id='codex', plan_type='plus', secondary=dict(used_percent=20.0, window_minutes=10080, resets_at=int((now + timedelta(days=3)).timestamp())))
+
+            # Parent acct-A rollout
+            (root / f'rollout-2026-12-30T00-00-00-{parent_id}.jsonl').write_text(
+                ev(t1, 'session_meta', dict(id=parent_id, cwd='acct-parent', thread_source='user', model_provider='openai', creator_account_id='acct-A')) +
+                ev(t1, 'event_msg', dict(type='task_started')) +
+                ev(t1, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t1, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u1, last_token_usage=u1))) +
+                ev(t1, 'event_msg', dict(type='token_count', info=None, rate_limits=rl)),
+                encoding='utf-8',
+            )
+            # Resume continuation of same parent thread lacking rate_limits & creator_account_id
+            (root / f'rollout-2026-12-30T00-00-01-{parent_id}_resume.jsonl').write_text(
+                ev(t2, 'session_meta', dict(id=parent_id, cwd='acct-parent', thread_source='user', model_provider='openai')) +
+                ev(t2, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t2, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u2, last_token_usage=dict(input_tokens=500, cached_input_tokens=0, output_tokens=50, total_tokens=550)))),
+                encoding='utf-8',
+            )
+            # Subagent helper of acct-A lacking rate_limits & creator_account_id
+            (root / f'rollout-2026-12-30T00-00-02-{helper_id}.jsonl').write_text(
+                ev(t2, 'session_meta', dict(id=helper_id, cwd='acct-parent', thread_source='subagent', parent_thread_id=parent_id, model_provider='openai')) +
+                ev(t2, 'event_msg', dict(type='task_started')) +
+                ev(t2, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t2, 'event_msg', dict(type='token_count', info=dict(total_token_usage=uh, last_token_usage=uh))),
+                encoding='utf-8',
+            )
+            # Genuine API session
+            (root / f'rollout-2026-12-30T00-00-03-{api_id}.jsonl').write_text(
+                ev(t1, 'session_meta', dict(id=api_id, cwd='pure-api', thread_source='user', model_provider='custom')) +
+                ev(t1, 'event_msg', dict(type='task_started')) +
+                ev(t1, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t1, 'event_msg', dict(type='token_count', info=dict(total_token_usage=ua, last_token_usage=ua))),
+                encoding='utf-8',
+            )
+
+            meter = Meter(root)
+            all_snap = meter.snapshot()
+            api_snap = meter.snapshot(api_only=True)
+            acct_a_snap = meter.snapshot(account_only=True, account_hash=sha256(b'acct-A').hexdigest())
+            acct_b_snap = meter.snapshot(account_only=True, account_hash=sha256(b'acct-B').hexdigest())
+
+            self.assertEqual(all_snap['views']['today']['tokens'], 1650 + 220 + 440)
+            self.assertEqual(api_snap['views']['today']['tokens'], 440)
+            self.assertEqual([c['name'] for c in api_snap['chats']], ['pure-api'])
+            self.assertEqual(acct_a_snap['views']['today']['tokens'], 1650 + 220)
+            self.assertEqual([c['name'] for c in acct_a_snap['chats']], ['acct-parent'])
+            self.assertEqual(acct_b_snap['views']['today']['tokens'], 0)
+            self.assertEqual(acct_b_snap['chats'], [])
+
 
 if __name__=='__main__':
     unittest.main()
