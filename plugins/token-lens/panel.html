@@ -111,7 +111,7 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 <summary>用量说明</summary>
 <div id="quotaNotes" hidden><div id="charged"></div><div id="basis"></div></div>
 <div><div id="scope"></div><div id="source"></div></div>
-<div class="upd-row"><span id="verInfo">当前版本 v1.6.0</span><button type="button" id="updCheckBtn" class="link-btn">检查更新</button></div>
+<div class="upd-row"><span id="verInfo">当前版本 v1.6.1</span><button type="button" id="updCheckBtn" class="link-btn">检查更新</button></div>
 </details>
 <details><summary>计价依据</summary><p id="explain"></p><div id="rates"></div></details></footer>
 <div id="updateMask" class="upd-mask" hidden>
@@ -130,7 +130,7 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 const $ = id => document.getElementById(id), text = (id,s) => {$(id).textContent=s};
 const fmt=n=>n.toLocaleString('en-US'), pctFmt=n=>Number.isInteger(n)?String(n):n.toFixed(1), money=(n,u)=>{const s=u==='CNY'?'¥':'$',a=Math.abs(n);return (n<0?'-':'')+s+a.toFixed(a>0&&a<.01?4:2)}, usd=n=>money(n,'USD');
 const colors=['var(--mint)','var(--blue)','var(--rose)','var(--warm)'];
-let view='today', data=null, choice='', optionsKey='', busy=false, again=false, forceNext=false, loadingTimer=0, chatOpen=false, modeOpen=false;
+let view='today', data=null, lastUpdate=null, choice='', optionsKey='', busy=false, again=false, forceNext=false, loadingTimer=0, chatOpen=false, modeOpen=false;
 let billing='auto', apiSource='';
 try{
  const saved=localStorage.getItem('token-lens-source');
@@ -236,6 +236,7 @@ function syncModeChecks(src){
 function moveThumb(box,thumb,sel,instant=false){
  const active=box?.querySelector(sel);
  if(!active||!thumb||!active.offsetWidth)return;
+ if(!thumb.style.width)instant=true;
  if(instant)thumb.classList.remove('ready');
  thumb.style.width=active.offsetWidth+'px';
  thumb.style.height=active.offsetHeight+'px';
@@ -312,7 +313,8 @@ function render(){
 function rSource(d){return d?.views?.[view]?.source||''}
 function renderUpdate(u){
  if(!u)return;
- const cur=u.current||'1.6.0';
+ lastUpdate=u;
+ const cur=u.current||'1.6.1';
  const st=u.state||'idle';
  $('updCheckBtn').hidden=st==='disabled';
  $('updCheckBtn').disabled=st==='checking'||st==='updating';
@@ -333,15 +335,17 @@ function renderUpdate(u){
   text('updGo','知道了');
  }else if(st==='updating'){
   text('updTitle',`正在更新至 v${u.version||'…'}`);
-  text('updMsg','正在下载并备份旧版本，请稍候…');
+  text('updMsg','正在下载并备份旧版本，可能需数十秒，请稍候…');
   $('updLater').hidden=true;
   $('updGo').hidden=false;$('updGo').disabled=true;
   text('updGo','更新中…');
  }else if(st==='error'){
-  text('updTitle',u.version?`更新 v${u.version} 失败`:'检查更新失败');
+  const ek=u.errorKind||'apply';
+  text('updTitle',ek==='check'?'检查更新失败':(u.version?`更新 v${u.version} 失败`:'暂无法更新'));
   text('updMsg',u.error||'更新失败，原有版本未受影响。');
   $('updLater').hidden=false;text('updLater','稍后再说');
-  $('updGo').hidden=!u.version;$('updGo').disabled=false;text('updGo','重试');
+  const canRetry=ek==='check'||(ek==='apply'&&Boolean(u.version));
+  $('updGo').hidden=!canRetry;$('updGo').disabled=false;text('updGo','重试');
  }else{
   text('updTitle',`发现新版本 v${u.version}`);
   text('updMsg',u.summary||'包含功能优化与问题修复。');
@@ -354,15 +358,15 @@ async function sendUpdateAction(action){
   let res;
   if(local){
    const resp=await fetch('/update?action='+encodeURIComponent(action),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(12000)});
-   if(!resp.ok){renderUpdate({current:data?.update?.current||'1.6.0',state:'error',version:data?.update?.version,error:action==='apply'?'预览模式不支持自动安装。':'操作失败，请稍后重试。',prompt:true});return}
+   if(!resp.ok){renderUpdate({current:(lastUpdate||data?.update)?.current||'1.6.1',state:'error',errorKind:action==='apply'?'none':'check',error:action==='apply'?'预览模式不支持自动安装。':'操作失败，请稍后重试。',prompt:true});return}
    res=await resp.json();
   }else{
    const r=await rpc('tools/call',{name:'update_action',arguments:{action}});
    res=r?.structuredContent;
   }
-  if(res&&data){data.update=res;renderUpdate(res);const wait=res.state==='checking'||res.state==='updating';if(wait&&!loadingTimer)loadingTimer=setTimeout(()=>{loadingTimer=0;if(!document.hidden&&!busy)refresh()},1000)}
+  if(res){if(data)data.update=res;renderUpdate(res);const wait=res.state==='checking'||res.state==='updating';if(wait&&!loadingTimer)loadingTimer=setTimeout(()=>{loadingTimer=0;if(!document.hidden&&!busy)refresh()},1000)}
  }catch{
-  if(action!=='dismiss')renderUpdate({current:data?.update?.current||'1.6.0',state:'error',version:data?.update?.version,error:'网络或本地服务暂不可用。',prompt:true});
+  if(action!=='dismiss'){const prev=lastUpdate||data?.update;renderUpdate({current:prev?.current||'1.6.1',state:'error',errorKind:action==='check'?'check':'apply',version:action==='apply'?prev?.version:undefined,error:'网络或本地服务暂不可用。',prompt:true})}
  }
 }
 function received(d){
@@ -397,7 +401,7 @@ async function refresh(force=false){
   const reqSrc=requestSource();
   if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+reqSrc+(reqForce?'&force=1':''),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
   else if(!ready){
-   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.6.0'},appCapabilities:{},protocolVersion:'2026-01-26'});
+   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.6.1'},appCapabilities:{},protocolVersion:'2026-01-26'});
    send({method:'ui/notifications/initialized'});ready=true;again=true;
   }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:reqSrc,force:reqForce}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
  }catch{ $('sync').className='';text('sync','未连接');text('error','暂时无法连接本地用量服务，正在重试。') }
@@ -427,8 +431,8 @@ $('modeBox').onkeydown=e=>{
 };
 $('updCheckBtn').onclick=()=>sendUpdateAction('check');
 $('updLater').onclick=()=>sendUpdateAction('dismiss');
-$('updGo').onclick=()=>{if(data?.update?.state==='installed')sendUpdateAction('dismiss');else sendUpdateAction('apply')};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('updateMask').hidden&&data?.update?.state!=='updating')sendUpdateAction('dismiss')});
+$('updGo').onclick=()=>{const u=lastUpdate||data?.update;if(u?.state==='installed')sendUpdateAction('dismiss');else if(u?.state==='error'&&u?.errorKind==='check')sendUpdateAction('check');else if(u?.state==='available'||(u?.state==='error'&&u?.errorKind==='apply'&&u?.version))sendUpdateAction('apply')};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('updateMask').hidden&&(lastUpdate||data?.update)?.state!=='updating')sendUpdateAction('dismiss')});
 document.addEventListener('click',e=>{if(chatOpen&&!$('chatBox').contains(e.target))setChatOpen(false);if(modeOpen&&!$('modeBox').contains(e.target))setModeOpen(false)});
 for(const btn of document.querySelectorAll('nav button'))btn.onclick=()=>{view=btn.dataset.key;render()};
 function syncAllThumbs(){moveNavThumb(true);moveThumb($('apiSeg'),$('apiThumb'),'button[aria-pressed="true"]',true)}

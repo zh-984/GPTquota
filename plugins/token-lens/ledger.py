@@ -11,7 +11,7 @@ from meter import TZ, WINDOW_DAYS, Meter
 from quota import AccountQuotaCache, QuotaCache, current_target, is_chatgpt_auth, local_target
 from updater import Updater
 
-VERSION = '1.6.0'
+VERSION = '1.6.1'
 
 DB = Path.home() / '.cc-switch' / 'cc-switch.db'
 FIELDS = ('input_cost_usd', 'cache_read_cost_usd', 'cache_creation_cost_usd', 'output_cost_usd')

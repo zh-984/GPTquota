@@ -141,6 +141,76 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(res['structuredContent'], {'state': 'up_to_date', 'prompt': False})
         mocked.assert_called_once_with('check')
 
+    def test_download_header_uses_github_json_accept(self):
+        from updater import download_release_zip
+        with TemporaryDirectory() as folder:
+            dest = Path(folder) / 'rel.zip'
+            with patch('updater._https_get', return_value=b'PK') as mocked_get:
+                download_release_zip('https://api.github.com/repos/zh-984/GPTquota/zipball/v1.6.1', dest)
+            self.assertEqual(mocked_get.call_args.kwargs['headers']['Accept'], 'application/vnd.github+json')
+            self.assertEqual(dest.read_bytes(), b'PK')
+
+    def test_cross_tab_reload_and_error_kind_separation(self):
+        with TemporaryDirectory() as folder:
+            state_file = Path(folder) / 'update.json'
+            tab_a = Updater('1.6.0', online=True, state_path=state_file)
+            tab_b = Updater('1.6.0', online=True, state_path=state_file)
+            newer_rel = {
+                'version': '1.6.1',
+                'tag': 'v1.6.1',
+                'summary': 'fix',
+                'zipUrl': 'https://api.github.com/repos/zh-984/GPTquota/zipball/v1.6.1',
+            }
+            with patch.object(tab_a, '_today', return_value='2026-12-30'), \
+                 patch.object(tab_b, '_today', return_value='2026-12-30'), \
+                 patch('updater.fetch_latest_release', return_value=newer_rel), \
+                 patch('updater.Thread'):
+                # Tab B starts up before Tab A writes anything.
+                self.assertEqual(tab_b.status()['state'], 'idle')
+                tab_a.auto_check_if_due()
+                self.assertTrue(tab_a._run_check(False)['prompt'])
+                tab_a.handle('dismiss')
+                # Tab B reloads updated state file and stays silent today.
+                self.assertFalse(tab_b.auto_check_if_due())
+                self.assertFalse(tab_b.status()['prompt'])
+
+            # Manual check failure while latest is cached must report errorKind='check' without version.
+            with patch.object(tab_a, '_today', return_value='2026-12-30'), \
+                 patch('updater.fetch_latest_release', side_effect=OSError('net')):
+                st_chk = tab_a.handle('check')
+                self.assertEqual(st_chk['state'], 'error')
+                self.assertEqual(st_chk['errorKind'], 'check')
+                self.assertNotIn('version', st_chk)
+
+            # Apply failure must report errorKind='apply' with version so Retry triggers apply.
+            with patch.object(tab_a, '_today', return_value='2026-12-30'), \
+                 patch('updater.download_release_zip', side_effect=OSError('dl')):
+                st_app = tab_a._run_apply()
+                self.assertEqual(st_app['state'], 'error')
+                self.assertEqual(st_app['errorKind'], 'apply')
+                self.assertEqual(st_app['version'], '1.6.1')
+
+            # Manual check after dismissing today must re-prompt when an update is still available.
+            with patch.object(tab_a, '_today', return_value='2026-12-30'), \
+                 patch('updater.fetch_latest_release', return_value=newer_rel):
+                st_manual = tab_a.handle('check')
+                self.assertEqual(st_manual['state'], 'available')
+                self.assertTrue(st_manual['prompt'])
+
+    def test_extract_blocks_nested_colon_and_enforces_actual_size_cap(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            ads_zip = root / 'ads.zip'
+            make_release_zip(ads_zip, version='1.7.0', extra=('zh-984-GPTquota-abc123/plugins/evil.txt:ads', 'boom'))
+            with self.assertRaises(ValueError):
+                extract_and_verify(ads_zip, root / 'out1', '1.7.0')
+
+            big_zip = root / 'big.zip'
+            make_release_zip(big_zip, version='1.7.0', extra=('zh-984-GPTquota-abc123/plugins/blob.bin', b'x' * 128))
+            with patch('updater.MAX_EXTRACT_BYTES', 50):
+                with self.assertRaises(ValueError):
+                    extract_and_verify(big_zip, root / 'out2', '1.7.0')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,5 +1,17 @@
 # 更新记录
 
+## 1.6.1
+
+- 修复一键自更新 `HTTP 415` 下载失败：`download_release_zip()` 将 `Accept` 请求头由 `application/octet-stream` 改为 `application/vnd.github+json`，单次读取超时放宽至 `30s`，并补充「可能需数十秒」进度提示。
+- 修复更新器多标签并发与状态同步问题：
+  - 按 `token-lens-update.json` 的 `(st_size, st_mtime_ns)` 增量重载，多聊天标签共享检查与暂缓状态。
+  - 状态文件写入改用 `NamedTemporaryFile` 生成唯一临时文件再原子替换，避免并发写入竞争丢状态。
+  - 区分 `errorKind`（`check` / `apply` / `none`），避免手动检查失败错接「安装」重试，并修复首屏空数据丢弃手动检查响应及预览态无限重试问题。
+  - 当天点过「稍后再说」后，手动点击「检查更新」若仍有新版本会重新弹窗提示。
+- 加固归档解包校验：拦截子路径中的冒号（Windows NTFS ADS），并在流式写入时累加实际解压字节数以落实 `MAX_EXTRACT_BYTES` 上限。
+- 修复液态滑块首次切换显示细节：`moveThumb()` 对尚未初始化宽度的滑块直接瞬时就位，避免 `#apiThumb` 从 `(0, 0)` 飞入。
+- 版本号同步更新至 `1.6.1`，回归测试扩展至 36 项。
+
 ## 1.6.0
 
 - 新增每日首次打开自动检查更新与安全一键自更新（[updater.py](plugins/token-lens/updater.py)）：

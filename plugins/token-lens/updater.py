@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock, Thread
 from urllib.parse import urlsplit
 import zipfile
@@ -172,12 +172,12 @@ def download_release_zip(zip_url, dest):
     data = _https_get(
         zip_url,
         headers={
-            'Accept': 'application/octet-stream',
+            'Accept': 'application/vnd.github+json',
             'User-Agent': 'TokenLens-Updater',
         },
         allowed_hosts=ALLOWED_DOWNLOAD_HOSTS,
         max_bytes=MAX_ZIP_BYTES,
-        timeout=25,
+        timeout=30,
     )
     dest.write_bytes(data)
 
@@ -188,11 +188,12 @@ def extract_and_verify(zip_path, target_dir, expected_version):
         raise ValueError('Invalid expected version')
     dest_root = target_dir.resolve()
     total_size = 0
+    actual_size = 0
     top_dirs = set()
     with zipfile.ZipFile(zip_path, 'r') as zf:
         for info in zf.infolist():
             name = info.filename.replace('\\', '/')
-            if not name or name.startswith('/') or ':' in name.split('/', 1)[0]:
+            if not name or name.startswith('/') or ':' in name:
                 raise ValueError('Unsafe archive path')
             parts = [p for p in name.split('/') if p]
             if any(p == '..' for p in parts):
@@ -213,7 +214,14 @@ def extract_and_verify(zip_path, target_dir, expected_version):
             else:
                 out.parent.mkdir(parents=True, exist_ok=True)
                 with zf.open(info, 'r') as src, out.open('wb') as dst:
-                    shutil.copyfileobj(src, dst)
+                    while True:
+                        chunk = src.read(65536)
+                        if not chunk:
+                            break
+                        actual_size += len(chunk)
+                        if actual_size > MAX_EXTRACT_BYTES:
+                            raise ValueError('Archive uncompressed size exceeded')
+                        dst.write(chunk)
     if len(top_dirs) != 1:
         raise ValueError('Unexpected archive layout')
     repo_root = dest_root / next(iter(top_dirs))
@@ -254,12 +262,13 @@ class Updater:
         self.online = online
         self.state_path = Path(state_path) if state_path is not None else (_codex_home() / 'token-lens-update.json')
         self._lock = Lock()
-        self._loaded = False
+        self._file_sig = None
         self._last_check_date = None
         self._dismissed_date = None
         self._latest = None
         self._state = 'disabled' if not online else 'idle'
         self._error = None
+        self._error_kind = None
         self._installed_version = None
         self._checking = False
         self._updating = False
@@ -268,13 +277,16 @@ class Updater:
         return datetime.now(TZ).date().isoformat()
 
     def _load_locked(self):
-        if self._loaded:
-            return
-        self._loaded = True
         if not self.state_path.is_file():
+            self._file_sig = None
             return
         try:
+            st = self.state_path.stat()
+            sig = (st.st_size, st.st_mtime_ns)
+            if sig == self._file_sig:
+                return
             data = json.loads(self.state_path.read_text(encoding='utf-8-sig'))
+            self._file_sig = sig
             if not isinstance(data, dict):
                 return
             self._last_check_date = data.get('lastCheckDate') if isinstance(data.get('lastCheckDate'), str) else None
@@ -289,10 +301,13 @@ class Updater:
                     'summary': str(latest.get('summary') or '包含功能优化与问题修复。')[:160],
                     'zipUrl': latest['zipUrl'],
                 }
+            else:
+                self._latest = None
         except (OSError, ValueError, TypeError):
             pass
 
     def _save_locked(self):
+        tmp_path = None
         try:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
             payload = {
@@ -300,11 +315,19 @@ class Updater:
                 'dismissedDate': self._dismissed_date,
                 'latest': self._latest,
             }
-            tmp = self.state_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
-            os.replace(tmp, self.state_path)
+            with NamedTemporaryFile('w', encoding='utf-8', dir=self.state_path.parent, suffix='.tmp', delete=False) as tf:
+                tmp_path = Path(tf.name)
+                tf.write(json.dumps(payload, ensure_ascii=False, indent=2))
+            os.replace(tmp_path, self.state_path)
+            tmp_path = None
+            st = self.state_path.stat()
+            self._file_sig = (st.st_size, st.st_mtime_ns)
         except OSError:
-            pass
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def _status_locked(self):
         today = self._today()
@@ -318,8 +341,9 @@ class Updater:
         if self._checking:
             return dict(base, state='checking', prompt=False)
         if self._error:
-            res = dict(base, state='error', error=self._error, prompt=True)
-            if self._latest:
+            kind = self._error_kind or 'apply'
+            res = dict(base, state='error', error=self._error, errorKind=kind, prompt=True)
+            if kind == 'apply' and self._latest:
                 res.update(version=self._latest['version'], summary=self._latest['summary'])
             return res
         if self._latest and (parse_version(self._latest['version']) or (0, 0, 0)) > self._current_tuple:
@@ -352,6 +376,7 @@ class Updater:
             self._last_check_date = today
             self._checking = True
             self._error = None
+            self._error_kind = None
             self._save_locked()
             Thread(target=self._run_check, args=(False,), daemon=True).start()
             return True
@@ -369,14 +394,18 @@ class Updater:
             if err:
                 if manual:
                     self._error = err
+                    self._error_kind = 'check'
             else:
                 if release and (parse_version(release['version']) or (0, 0, 0)) > self._current_tuple:
                     self._latest = release
                     self._state = 'available'
+                    if manual:
+                        self._dismissed_date = None
                 else:
                     self._latest = None
                     self._state = 'up_to_date'
                 self._error = None
+                self._error_kind = None
             self._save_locked()
             return self._status_locked()
 
@@ -387,6 +416,7 @@ class Updater:
             with self._lock:
                 self._updating = False
                 self._error = '暂无可安装的新版本。'
+                self._error_kind = 'none'
                 return self._status_locked()
         try:
             with TemporaryDirectory(prefix='token-lens-upd-') as tmp_dir:
@@ -402,6 +432,7 @@ class Updater:
                 self._installed_version = latest['version']
                 self._latest = None
                 self._error = None
+                self._error_kind = None
                 self._state = 'installed'
                 self._save_locked()
                 return self._status_locked()
@@ -409,6 +440,7 @@ class Updater:
             with self._lock:
                 self._updating = False
                 self._error = '更新失败，原有版本未受影响。'
+                self._error_kind = 'apply'
                 return self._status_locked()
 
     def handle(self, action):
@@ -421,6 +453,7 @@ class Updater:
                 self._load_locked()
                 self._dismissed_date = self._today()
                 self._error = None
+                self._error_kind = None
                 if self._state == 'installed':
                     self._installed_version = None
                     self._state = 'idle'
@@ -433,6 +466,7 @@ class Updater:
                     return self._status_locked()
                 self._checking = True
                 self._error = None
+                self._error_kind = None
                 self._last_check_date = self._today()
                 self._save_locked()
             return self._run_check(True)
@@ -442,8 +476,10 @@ class Updater:
                 return self._status_locked()
             if not self._latest or (parse_version(self._latest['version']) or (0, 0, 0)) <= self._current_tuple:
                 self._error = '当前已是最新版本。' if not self._latest else None
+                self._error_kind = 'none' if self._error else None
                 return self._status_locked()
             self._updating = True
             self._error = None
+            self._error_kind = None
             Thread(target=self._run_apply, daemon=True).start()
             return self._status_locked()
