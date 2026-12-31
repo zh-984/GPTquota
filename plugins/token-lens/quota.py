@@ -780,6 +780,8 @@ def parse_account_usage(payload, today=None):
     week_start = cur_day - timedelta(days=6)
     month_start = cur_day.replace(day=1)
     day_tot = week_tot = month_tot = 0
+    has_today = False
+    last_date = None
     matched = False
     for item in buckets:
         if not isinstance(item, dict):
@@ -800,7 +802,10 @@ def parse_account_usage(payload, today=None):
         if d < cutoff_day or d > cur_day:
             continue
         matched = True
+        if last_date is None or d > last_date:
+            last_date = d
         if d == cur_day:
+            has_today = True
             day_tot += raw_tokens
         if d >= week_start:
             week_tot += raw_tokens
@@ -808,7 +813,8 @@ def parse_account_usage(payload, today=None):
             month_tot += raw_tokens
     if not matched:
         return None
-    return dict(today=day_tot, week=week_tot, month=month_tot)
+    return dict(today=(day_tot if has_today else None), week=week_tot, month=month_tot,
+                lastDate=last_date.isoformat())
 
 
 def fetch_account_limits(codex_exe=None, timeout=8.0):
@@ -845,7 +851,7 @@ def fetch_account_limits(codex_exe=None, timeout=8.0):
                 if isinstance(msg, dict) and msg.get('id') == target_id:
                     return msg
 
-        send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'token-lens', 'version': '1.6.4'}}})
+        send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'token-lens', 'version': '1.6.5'}}})
         init_res = recv_id(1)
         if 'error' in init_res:
             raise OSError('initialize failed')

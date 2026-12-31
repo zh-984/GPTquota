@@ -711,6 +711,29 @@ class LocalMeterTests(unittest.TestCase):
             self.assertEqual(snap_no_helper['views']['week']['tokens'], 1100)
             self.assertEqual(snap_no_helper['views']['week']['unknown'], 0)
 
+            # Even with >512 earlier pro events in the same rollout, latest promax signature is never truncated.
+            many_id = '00000000-0000-0000-0000-000000000205'
+            lines = [ev(t_old, 'session_meta', dict(id=many_id, cwd='long-proj', thread_source='user', model_provider='openai', creator_account_id='acct-A'))]
+            lines.append(ev(t_old, 'event_msg', dict(type='task_started')))
+            lines.append(ev(t_old, 'turn_context', dict(model='gpt-6.3-astra')))
+            base_dt = day_start - timedelta(days=2) + timedelta(hours=1)
+            for i in range(520):
+                ti = (base_dt + timedelta(seconds=i)).isoformat()
+                ut = dict(input_tokens=10 * (i + 1), cached_input_tokens=0, output_tokens=i + 1, total_tokens=11 * (i + 1))
+                ul = dict(input_tokens=10, cached_input_tokens=0, output_tokens=1, total_tokens=11)
+                lines.append(ev(ti, 'event_msg', dict(type='token_count', info=dict(total_token_usage=ut, last_token_usage=ul), rate_limits=rl('pro', reset_a))))
+            ut_final = dict(input_tokens=10 * 521, cached_input_tokens=0, output_tokens=521, total_tokens=11 * 521)
+            ul_final = dict(input_tokens=10, cached_input_tokens=0, output_tokens=1, total_tokens=11)
+            lines.append(ev(t_today, 'event_msg', dict(type='token_count', info=dict(total_token_usage=ut_final, last_token_usage=ul_final), rate_limits=rl('promax', reset_c))))
+            (root / f'rollout-2026-12-26T00-00-01-{many_id}.jsonl').write_text(''.join(lines), encoding='utf-8')
+            snap_long = Meter(root).snapshot(
+                account_only=True,
+                account_hash=sha256(b'acct-C').hexdigest(),
+                account_sig=('promax', ((10080, reset_c),)),
+            )
+            self.assertEqual(sorted(c['name'] for c in snap_long['chats']), ['long-proj', 'shared-proj'])
+            self.assertEqual(snap_long['views']['today']['tokens'], 1100 + 11)
+
 
 if __name__=='__main__':
     unittest.main()

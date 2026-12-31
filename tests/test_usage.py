@@ -155,7 +155,7 @@ class QuotaTests(unittest.TestCase):
             self.assertIsNone(cache._data)
 
     def test_mcp_dispatch_passes_source_and_force(self):
-        self.assertEqual(lens.INFO['version'], '1.6.4')
+        self.assertEqual(lens.INFO['version'], '1.6.5')
         self.assertEqual(lens.OPTIONS['properties']['source']['enum'], ['auto', 'local', 'api', 'api_local', 'cc', 'account'])
         with patch.object(lens.METER, 'snapshot', return_value={'ok': True}) as mocked_snap:
             res = lens.dispatch('tools/call', {'name': 'usage_refresh', 'arguments': {'chat': 'abc', 'source': 'api_local', 'force': True}})
@@ -299,8 +299,10 @@ class QuotaTests(unittest.TestCase):
             ],
         }
         parsed = parse_account_usage(payload, today=date(2026, 12, 30))
-        self.assertEqual(parsed, {'today': 5000000, 'week': 25000000, 'month': 35000000})
+        self.assertEqual(parsed, {'today': 5000000, 'week': 25000000, 'month': 35000000, 'lastDate': '2026-12-30'})
         self.assertNotIn('lifetime', parsed)
+        lagged = parse_account_usage({'dailyUsageBuckets': [{'startDate': '2026-12-30', 'tokens': 5000000}]}, today=date(2026, 12, 31))
+        self.assertEqual(lagged, {'today': None, 'week': 5000000, 'month': 5000000, 'lastDate': '2026-12-30'})
         self.assertIsNone(parse_account_usage({'dailyUsageBuckets': [{'startDate': '2026-10-01', 'tokens': 10}]}, today=date(2026, 12, 30)))
         self.assertIsNone(parse_account_usage({'dailyUsageBuckets': []}, today=date(2026, 12, 30)))
         self.assertIsNone(parse_account_usage({}, today=date(2026, 12, 30)))

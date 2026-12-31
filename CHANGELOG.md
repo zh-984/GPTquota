@@ -1,5 +1,13 @@
 # 更新记录
 
+## 1.6.5
+
+- 修复已安装新版但旧进程尚未重启时误弹「发现新版本」与重复安装问题：[updater.py](plugins/token-lens/updater.py) 新增带 `stat()` 缓存的磁盘 `.codex-plugin/plugin.json` 版本检查，按 `max(进程启动版本, 磁盘已安装版本)` 比较远端 Release；磁盘已升级时返回 `state='installed', prompt=False`（底部显示「已更新至 vX.Y.Z，重开生效」，不弹窗），手动检查会清空陈旧的 `latest`，`apply` 不再重复安装，同时保留本进程完成一键更新后的「知道了」确认提示与真正更高版本的提醒。
+- 修复「全账号今日」在服务端 `dailyUsageBuckets` 尚未生成当天桶时误显示 `0 Tokens` 的问题：`parse_account_usage()` 区分缺桶（`today: None`）与真实 `0` 并携带 `lastDate`，界面显示「待同步 · 截至 MM/DD」并在底部说明注明数据截止日期及可能的延迟。
+- 修复长会话跨账号续聊签名截断问题：`meter.py` 以按 `(plan_type, resets_at/60)` 去重且淘汰最早条目的有序字典 `unique_sigs`（上限 256）取代 `sig_samples[:512]`，避免超过 512 次调用的会话遗漏后续切号窗口。
+- 优化 `install.ps1` 的 Appx `codex.exe` 探测顺序，优先匹配 `OpenAI.Codex` 主包而非 `OpenAI.CodexPrimaryRuntime*`，避免内置自更新回退到较旧的 `.plugin-appserver\codex.exe`。
+- 版本号同步更新至 `1.6.5`（38 项单元测试）。
+
 ## 1.6.4
 
 - 修复同一聊天内切换 ChatGPT 账号后「今天」显示 `0` 且主会话被误过滤的问题：Codex 的 `session_meta.creator_account_id` 仅在创建会话时写入且不会随切号更新，现结合会话家族（含子线程）账号哈希与每条 `token_count` 事件的 `rate_limits` 窗口签名 `(plan_type, window_minutes, resets_at)`（含 ±60 秒抖动容差）按调用归属过滤，先完成全线程累计 `calls()` 差值计算再按当前账号筛选，既恢复跨账号续聊的今日与历史用量，又避免串入其他账号记录；支持无子线程仅切换套餐时的兜底识别，并确保无自身 `creator_account_id` 的子线程/续接文件正确继承父会话归属。

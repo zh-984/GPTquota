@@ -54,7 +54,7 @@ class UpdaterTests(unittest.TestCase):
     def test_daily_check_once_per_day_no_popup_when_current_and_dismiss(self):
         with TemporaryDirectory() as folder:
             state_file = Path(folder) / 'update.json'
-            upd = Updater('1.6.0', online=True, state_path=state_file)
+            upd = Updater('1.6.0', online=True, state_path=state_file, manifest_path=Path(folder) / 'no-manifest.json')
             same_rel = {
                 'version': '1.6.0',
                 'tag': 'v1.6.0',
@@ -153,8 +153,9 @@ class UpdaterTests(unittest.TestCase):
     def test_cross_tab_reload_and_error_kind_separation(self):
         with TemporaryDirectory() as folder:
             state_file = Path(folder) / 'update.json'
-            tab_a = Updater('1.6.0', online=True, state_path=state_file)
-            tab_b = Updater('1.6.0', online=True, state_path=state_file)
+            no_manifest = Path(folder) / 'no-manifest.json'
+            tab_a = Updater('1.6.0', online=True, state_path=state_file, manifest_path=no_manifest)
+            tab_b = Updater('1.6.0', online=True, state_path=state_file, manifest_path=no_manifest)
             newer_rel = {
                 'version': '1.6.1',
                 'tag': 'v1.6.1',
@@ -210,6 +211,56 @@ class UpdaterTests(unittest.TestCase):
             with patch('updater.MAX_EXTRACT_BYTES', 50):
                 with self.assertRaises(ValueError):
                     extract_and_verify(big_zip, root / 'out2', '1.7.0')
+
+    def test_stale_running_process_respects_newer_on_disk_manifest(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            state_file = root / 'update.json'
+            manifest = root / 'plugin.json'
+            manifest.write_text(json.dumps({'name': 'token-lens', 'version': '1.6.4'}), encoding='utf-8')
+            rel_164 = {
+                'version': '1.6.4',
+                'tag': 'v1.6.4',
+                'summary': 'already on disk',
+                'zipUrl': 'https://api.github.com/repos/zh-984/GPTquota/zipball/v1.6.4',
+            }
+            rel_165 = {
+                'version': '1.6.5',
+                'tag': 'v1.6.5',
+                'summary': 'newer release',
+                'zipUrl': 'https://api.github.com/repos/zh-984/GPTquota/zipball/v1.6.5',
+            }
+            # Simulate a process started on 1.6.3 whose disk manifest was upgraded to 1.6.4.
+            state_file.write_text(json.dumps({'lastCheckDate': '2026-12-31', 'dismissedDate': None, 'latest': rel_164}), encoding='utf-8')
+            upd = Updater('1.6.3', online=True, state_path=state_file, manifest_path=manifest)
+            with patch.object(upd, '_today', return_value='2026-12-31'):
+                st0 = upd.status()
+                self.assertEqual(st0['state'], 'installed')
+                self.assertEqual(st0['version'], '1.6.4')
+                self.assertFalse(st0['prompt'])
+
+                # Manual check seeing v1.6.4 clears stale latest and does NOT pop up.
+                with patch('updater.fetch_latest_release', return_value=rel_164):
+                    st1 = upd.handle('check')
+                self.assertEqual(st1['state'], 'installed')
+                self.assertEqual(st1['version'], '1.6.4')
+                self.assertFalse(st1['prompt'])
+                self.assertIsNone(json.loads(state_file.read_text(encoding='utf-8'))['latest'])
+
+                # Stale apply request for v1.6.4 does NOT reinstall.
+                upd._latest = rel_164
+                with patch('updater.Thread') as mocked_thread:
+                    st_app = upd.handle('apply')
+                self.assertEqual(mocked_thread.call_count, 0)
+                self.assertEqual(st_app['state'], 'installed')
+                self.assertFalse(st_app['prompt'])
+
+                # A truly newer v1.6.5 (> disk 1.6.4) still prompts normally.
+                with patch('updater.fetch_latest_release', return_value=rel_165):
+                    st2 = upd.handle('check')
+                self.assertEqual(st2['state'], 'available')
+                self.assertEqual(st2['version'], '1.6.5')
+                self.assertTrue(st2['prompt'])
 
 
 if __name__ == '__main__':

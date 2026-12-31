@@ -156,7 +156,7 @@ class Rollout:
         self.records = []
         self.event_sigs = {}
         self.plan_types = set()
-        self.sig_samples = []
+        self.unique_sigs = {}
         self.project = ''
         self.hidden = False
         self.parent = None
@@ -173,8 +173,11 @@ class Rollout:
         if sig is not None:
             if sig[0]:
                 self.plan_types.add(sig[0])
-            if len(self.sig_samples) < 512:
-                self.sig_samples.append((rate[0], sig))
+            bkey = (sig[0], tuple((m, r // 60) for m, r in sig[1]))
+            self.unique_sigs.pop(bkey, None)
+            self.unique_sigs[bkey] = (rate[0], sig)
+            if len(self.unique_sigs) > 256:
+                self.unique_sigs.pop(next(iter(self.unique_sigs)))
         if row and row[0] == 'meta':
             _, self.hidden, self.project, self.parent = row
             if meta_info is not None:
@@ -382,7 +385,7 @@ class Meter:
             if part.plan_types:
                 thread_plans[key].update(part.plan_types)
             if account_sig and not thread_sig_hit[key]:
-                for s_ts, s_sig in part.sig_samples:
+                for s_ts, s_sig in part.unique_sigs.values():
                     if _sig_matches(s_sig, account_sig, s_ts) is True:
                         thread_sig_hit[key] = True
                         break

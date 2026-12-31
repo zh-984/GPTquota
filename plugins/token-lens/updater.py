@@ -256,13 +256,18 @@ def run_installer(repo_root):
 
 
 class Updater:
-    def __init__(self, current_version, online=False, state_path=None):
+    def __init__(self, current_version, online=False, state_path=None, manifest_path=None):
         self.current_version = current_version
         self._current_tuple = parse_version(current_version) or (0, 0, 0)
         self.online = online
         self.state_path = Path(state_path) if state_path is not None else (_codex_home() / 'token-lens-update.json')
+        self.manifest_path = (Path(manifest_path) if manifest_path is not None
+                              else Path(__file__).resolve().parent / '.codex-plugin' / 'plugin.json')
         self._lock = Lock()
         self._file_sig = None
+        self._manifest_sig = None
+        self._disk_tuple = None
+        self._disk_version = None
         self._last_check_date = None
         self._dismissed_date = None
         self._latest = None
@@ -270,8 +275,35 @@ class Updater:
         self._error = None
         self._error_kind = None
         self._installed_version = None
+        self._prompt_installed = False
         self._checking = False
         self._updating = False
+
+    def _effective_version_locked(self):
+        if self.manifest_path.is_file():
+            try:
+                st = self.manifest_path.stat()
+                sig = (st.st_size, st.st_mtime_ns)
+                if sig != self._manifest_sig:
+                    meta = json.loads(self.manifest_path.read_text(encoding='utf-8-sig'))
+                    self._manifest_sig = sig
+                    if isinstance(meta, dict) and meta.get('name') == 'token-lens':
+                        ver_t = parse_version(meta.get('version'))
+                        if ver_t is not None:
+                            self._disk_tuple = ver_t
+                            self._disk_version = '.'.join(str(x) for x in ver_t)
+                        else:
+                            self._disk_tuple = self._disk_version = None
+                    else:
+                        self._disk_tuple = self._disk_version = None
+            except (OSError, ValueError, TypeError):
+                pass
+        else:
+            self._manifest_sig = None
+            self._disk_tuple = self._disk_version = None
+        if self._disk_tuple is not None and self._disk_tuple > self._current_tuple:
+            return self._disk_tuple, self._disk_version, True
+        return self._current_tuple, self.current_version, False
 
     def _today(self):
         return datetime.now(TZ).date().isoformat()
@@ -331,10 +363,11 @@ class Updater:
 
     def _status_locked(self):
         today = self._today()
+        eff_t, eff_s, disk_ahead = self._effective_version_locked()
         base = {'current': self.current_version}
         if not self.online:
             return dict(base, state='disabled', prompt=False)
-        if self._state == 'installed' and self._installed_version:
+        if self._state == 'installed' and self._installed_version and self._prompt_installed:
             return dict(base, state='installed', version=self._installed_version, prompt=True)
         if self._updating:
             return dict(base, state='updating', version=(self._latest or {}).get('version'), prompt=True)
@@ -343,10 +376,10 @@ class Updater:
         if self._error:
             kind = self._error_kind or 'apply'
             res = dict(base, state='error', error=self._error, errorKind=kind, prompt=True)
-            if kind == 'apply' and self._latest:
+            if kind == 'apply' and self._latest and (parse_version(self._latest['version']) or (0, 0, 0)) > eff_t:
                 res.update(version=self._latest['version'], summary=self._latest['summary'])
             return res
-        if self._latest and (parse_version(self._latest['version']) or (0, 0, 0)) > self._current_tuple:
+        if self._latest and (parse_version(self._latest['version']) or (0, 0, 0)) > eff_t:
             return dict(
                 base,
                 state='available',
@@ -354,6 +387,10 @@ class Updater:
                 summary=self._latest['summary'],
                 prompt=(self._dismissed_date != today),
             )
+        if disk_ahead:
+            return dict(base, state='installed', version=eff_s, prompt=False)
+        if self._state == 'installed' and self._installed_version:
+            return dict(base, state='installed', version=self._installed_version, prompt=False)
         if self._last_check_date == today and self._state == 'up_to_date':
             return dict(base, state='up_to_date', prompt=False)
         return dict(base, state='idle', prompt=False)
@@ -396,14 +433,21 @@ class Updater:
                     self._error = err
                     self._error_kind = 'check'
             else:
-                if release and (parse_version(release['version']) or (0, 0, 0)) > self._current_tuple:
+                eff_t, eff_s, disk_ahead = self._effective_version_locked()
+                if release and (parse_version(release['version']) or (0, 0, 0)) > eff_t:
                     self._latest = release
                     self._state = 'available'
+                    self._prompt_installed = False
                     if manual:
                         self._dismissed_date = None
                 else:
                     self._latest = None
-                    self._state = 'up_to_date'
+                    if disk_ahead:
+                        self._installed_version = eff_s
+                        self._state = 'installed'
+                        self._prompt_installed = False
+                    else:
+                        self._state = 'up_to_date'
                 self._error = None
                 self._error_kind = None
             self._save_locked()
@@ -434,6 +478,7 @@ class Updater:
                 self._error = None
                 self._error_kind = None
                 self._state = 'installed'
+                self._prompt_installed = True
                 self._save_locked()
                 return self._status_locked()
         except Exception:
@@ -455,8 +500,11 @@ class Updater:
                 self._error = None
                 self._error_kind = None
                 if self._state == 'installed':
-                    self._installed_version = None
-                    self._state = 'idle'
+                    self._prompt_installed = False
+                    _, _, disk_ahead = self._effective_version_locked()
+                    if not disk_ahead:
+                        self._installed_version = None
+                        self._state = 'idle'
                 self._save_locked()
                 return self._status_locked()
         if action == 'check':
@@ -474,9 +522,17 @@ class Updater:
             self._load_locked()
             if self._updating:
                 return self._status_locked()
-            if not self._latest or (parse_version(self._latest['version']) or (0, 0, 0)) <= self._current_tuple:
-                self._error = '当前已是最新版本。' if not self._latest else None
-                self._error_kind = 'none' if self._error else None
+            eff_t, eff_s, disk_ahead = self._effective_version_locked()
+            if not self._latest or (parse_version(self._latest['version']) or (0, 0, 0)) <= eff_t:
+                if disk_ahead:
+                    self._latest = None
+                    self._installed_version = eff_s
+                    self._state = 'installed'
+                    self._prompt_installed = False
+                    self._save_locked()
+                else:
+                    self._error = '当前已是最新版本。' if not self._latest else None
+                    self._error_kind = 'none' if self._error else None
                 return self._status_locked()
             self._updating = True
             self._error = None

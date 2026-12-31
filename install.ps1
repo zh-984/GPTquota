@@ -6,8 +6,8 @@ $codex = (Get-Command codex.exe -CommandType Application -ErrorAction SilentlyCo
 if (!$codex) {
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
     $candidates = @()
-    $pkg = Get-AppxPackage -Name 'OpenAI.Codex*' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($pkg) { $candidates += (Join-Path $pkg.InstallLocation 'app\resources\codex.exe') }
+    $pkgs = @(Get-AppxPackage -Name 'OpenAI.Codex*' -ErrorAction SilentlyContinue | Sort-Object { $_.Name -ne 'OpenAI.Codex' })
+    foreach ($pkg in $pkgs) { $candidates += (Join-Path $pkg.InstallLocation 'app\resources\codex.exe') }
     $candidates += (Join-Path $codexHome 'plugins\.plugin-appserver\codex.exe')
     $codex = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
