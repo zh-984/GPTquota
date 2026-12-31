@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.6.6
+
+- 界面细节优化：
+  - 收紧模型表末行与底部分割线间距（`footer` 由 `margin-top: 16px; padding-top: 10px;` 调至 `margin-top: 6px; padding-top: 8px;`）。
+  - 将 `.picker-menu` 滚动条样式提升为全局 `::-webkit-scrollbar`，收细至 `5px` 圆角胶囊（透明轨道、适配深浅色并隐藏上下箭头按钮），保持其余功能与布局不变。
+- 版本号同步更新至 `1.6.6`（38 项单元测试）。
+
 ## 1.6.5
 
 - 修复已安装新版但旧进程尚未重启时误弹「发现新版本」与重复安装问题：[updater.py](plugins/token-lens/updater.py) 新增带 `stat()` 缓存的磁盘 `.codex-plugin/plugin.json` 版本检查，按 `max(进程启动版本, 磁盘已安装版本)` 比较远端 Release；磁盘已升级时返回 `state='installed', prompt=False`（底部显示「已更新至 vX.Y.Z，重开生效」，不弹窗），手动检查会清空陈旧的 `latest`，`apply` 不再重复安装，同时保留本进程完成一键更新后的「知道了」确认提示与真正更高版本的提醒。

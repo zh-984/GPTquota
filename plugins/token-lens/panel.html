@@ -21,11 +21,11 @@ nav button[aria-pressed=true]{background:transparent;color:var(--ink);font-weigh
 select{width:100%;height:34px;background:var(--bg);border-radius:6px;border:1px solid var(--line);padding:3px 9px;text-overflow:ellipsis;font-size:13px}
 .picker{position:relative;width:100%}.picker-btn{width:100%;height:34px;padding:0 9px;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--ink);font-size:13px;justify-content:space-between;gap:8px;text-align:left}.picker-btn:hover:not(:disabled){background:var(--bg);border-color:var(--muted);color:var(--ink)}.picker-btn[aria-expanded="true"]{border-color:var(--green)}.picker-name{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.picker-meta{flex-shrink:0;font-size:12px;color:var(--muted);white-space:nowrap}.picker-chev{color:var(--muted);transition:transform .15s}.picker-btn[aria-expanded="true"] .picker-chev{transform:rotate(180deg)}
 .picker-menu{position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:30;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:4px;max-height:212px;overflow-y:auto;overscroll-behavior:contain}
-.picker-menu::-webkit-scrollbar{width:6px}.picker-menu::-webkit-scrollbar-track{background:transparent}.picker-menu::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}.picker-menu::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+::-webkit-scrollbar{width:5px;height:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}::-webkit-scrollbar-thumb:hover{background:var(--muted)}::-webkit-scrollbar-button{display:none}::-webkit-scrollbar-corner{background:transparent}
 .picker-opt{width:100%;padding:7px 8px;border-radius:5px;justify-content:space-between;gap:8px;text-align:left;font-size:13px;color:var(--ink);font-weight:400}.picker-opt:hover{background:var(--soft);color:var(--ink)}.picker-opt[aria-selected="true"]{background:var(--tint);color:var(--green);font-weight:600}.picker-opt[aria-selected="true"] .picker-meta{color:var(--green);opacity:.85}
 .metrics{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin:10px 0}.metrics>div:first-child{min-width:0}.metrics>div:last-child{text-align:right;min-width:0}.metrics span{display:block;color:var(--muted);font-size:13px}.metrics strong{display:block;font-size:29px;line-height:1.3;font-weight:610;overflow-wrap:anywhere;margin-top:2px}#dollars{color:var(--green)}
 #bar{display:flex;gap:2px;height:9px;border-radius:3px;overflow:hidden;background:var(--soft)}#bar i{min-width:3px}h2{margin:0;font-size:14px;font-weight:620}section{margin-top:18px}.flex{justify-content:space-between;gap:5px}.small,footer,details{font-size:12px;color:var(--muted)}
-table{border-collapse:collapse;width:100%;font-size:13px;margin-top:4px}td,th{padding:5px 0;text-align:right;font-weight:400}thead{color:var(--muted);font-size:12px}td:first-child,th:first-child{text-align:left}td:first-child{overflow-wrap:anywhere}td{border-top:1px solid var(--line)}td+td{white-space:nowrap;padding-left:6px}td i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:7px}footer{border-top:1px solid var(--line);margin-top:16px;padding-top:10px;line-height:1.5}details{margin-top:6px}summary{cursor:pointer}details p{margin:6px 0 0}#warning,#error{color:var(--muted);font-size:13px;overflow-wrap:anywhere;margin-top:8px}#warning:empty,#error:empty{display:none}#error{color:var(--warm)}[hidden]{display:none!important}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:4px}td,th{padding:5px 0;text-align:right;font-weight:400}thead{color:var(--muted);font-size:12px}td:first-child,th:first-child{text-align:left}td:first-child{overflow-wrap:anywhere}td{border-top:1px solid var(--line)}td+td{white-space:nowrap;padding-left:6px}td i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:7px}footer{border-top:1px solid var(--line);margin-top:6px;padding-top:8px;line-height:1.5}details{margin-top:6px}summary{cursor:pointer}details p{margin:6px 0 0}#warning,#error{color:var(--muted);font-size:13px;overflow-wrap:anywhere;margin-top:8px}#warning:empty,#error:empty{display:none}#error{color:var(--warm)}[hidden]{display:none!important}
 @media(max-width:430px){main{padding:16px}.metrics strong{font-size:23px}.metrics{gap:7px}table{font-size:12px}nav button{font-size:12px}}@media(max-width:330px){main{padding:10px}.metrics strong{font-size:19px}#sync{font-size:11px}td i{margin-right:3px;width:6px}td+td{padding-left:3px}nav button{font-size:11px}h1{font-size:15px}.picker-meta{font-size:11px}}
 #quota{border-block:1px solid var(--line);margin:12px 0;padding:10px 0}
 #quota .flex{flex-wrap:wrap}#balanceInfo strong{font-size:27px;font-weight:620;color:var(--green)}
@@ -111,7 +111,7 @@ progress.low::-webkit-progress-value{background:var(--warm)}
 <summary>用量说明</summary>
 <div id="quotaNotes" hidden><div id="charged"></div><div id="basis"></div></div>
 <div><div id="scope"></div><div id="source"></div></div>
-<div class="upd-row"><span id="verInfo">当前版本 v1.6.5</span><button type="button" id="updCheckBtn" class="link-btn">检查更新</button></div>
+<div class="upd-row"><span id="verInfo">当前版本 v1.6.6</span><button type="button" id="updCheckBtn" class="link-btn">检查更新</button></div>
 </details>
 <details><summary>计价依据</summary><p id="explain"></p><div id="rates"></div></details></footer>
 <div id="updateMask" class="upd-mask" hidden>
@@ -318,7 +318,7 @@ function rSource(d){return d?.views?.[view]?.source||''}
 function renderUpdate(u){
  if(!u)return;
  lastUpdate=u;
- const cur=u.current||'1.6.5';
+ const cur=u.current||'1.6.6';
  const st=u.state||'idle';
  $('updCheckBtn').hidden=st==='disabled';
  $('updCheckBtn').disabled=st==='checking'||st==='updating';
@@ -362,7 +362,7 @@ async function sendUpdateAction(action){
   let res;
   if(local){
    const resp=await fetch('/update?action='+encodeURIComponent(action),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(12000)});
-   if(!resp.ok){renderUpdate({current:(lastUpdate||data?.update)?.current||'1.6.5',state:'error',errorKind:action==='apply'?'none':'check',error:action==='apply'?'预览模式不支持自动安装。':'操作失败，请稍后重试。',prompt:true});return}
+   if(!resp.ok){renderUpdate({current:(lastUpdate||data?.update)?.current||'1.6.6',state:'error',errorKind:action==='apply'?'none':'check',error:action==='apply'?'预览模式不支持自动安装。':'操作失败，请稍后重试。',prompt:true});return}
    res=await resp.json();
   }else{
    const r=await rpc('tools/call',{name:'update_action',arguments:{action}});
@@ -370,7 +370,7 @@ async function sendUpdateAction(action){
   }
   if(res){if(data)data.update=res;renderUpdate(res);const wait=res.state==='checking'||res.state==='updating';if(wait&&!loadingTimer)loadingTimer=setTimeout(()=>{loadingTimer=0;if(!document.hidden&&!busy)refresh()},1000)}
  }catch{
-  if(action!=='dismiss'){const prev=lastUpdate||data?.update;renderUpdate({current:prev?.current||'1.6.5',state:'error',errorKind:action==='check'?'check':'apply',version:action==='apply'?prev?.version:undefined,error:'网络或本地服务暂不可用。',prompt:true})}
+  if(action!=='dismiss'){const prev=lastUpdate||data?.update;renderUpdate({current:prev?.current||'1.6.6',state:'error',errorKind:action==='check'?'check':'apply',version:action==='apply'?prev?.version:undefined,error:'网络或本地服务暂不可用。',prompt:true})}
  }
 }
 function received(d){
@@ -405,7 +405,7 @@ async function refresh(force=false){
   const reqSrc=requestSource();
   if(local){const resp=await fetch('/usage?chat='+encodeURIComponent(choice)+'&source='+reqSrc+(reqForce?'&force=1':''),{headers:{'X-Token-Lens':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!resp.ok)throw Error('read');received(await resp.json())}
   else if(!ready){
-   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.6.5'},appCapabilities:{},protocolVersion:'2026-01-26'});
+   await rpc('ui/initialize',{appInfo:{name:'token-lens',version:'1.6.6'},appCapabilities:{},protocolVersion:'2026-01-26'});
    send({method:'ui/notifications/initialized'});ready=true;again=true;
   }else{const r=await rpc('tools/call',{name:'usage_refresh',arguments:{chat:choice,source:reqSrc,force:reqForce}});if(!r?.structuredContent)throw Error('read');received(r.structuredContent)}
  }catch{ $('sync').className='';text('sync','未连接');text('error','暂时无法连接本地用量服务，正在重试。') }
