@@ -603,6 +603,114 @@ class LocalMeterTests(unittest.TestCase):
             self.assertEqual(acct_b_snap['views']['today']['tokens'], 0)
             self.assertEqual(acct_b_snap['chats'], [])
 
+    def test_switched_account_in_same_thread_and_auto_review_pricing(self):
+        from hashlib import sha256
+        # Verify gpt-5.6-luna and codex-auto-review pricing.
+        parts, costs = amounts('codex-auto-review', (552887, 482622, 0, 1333, 554220))
+        self.assertEqual(parts, (70265, 482622, 0, 1333))
+        self.assertIsNotNone(costs)
+        self.assertAlmostEqual(float(sum(costs)), 70265 * 0.20 / 1e6 + 482622 * 0.02 / 1e6 + 1333 * 1.20 / 1e6, places=6)
+        _, luna_bad = amounts('gpt-5.6-luna', (1000000, 500000, 600000, 1000000, 2000000))
+        self.assertIsNone(luna_bad)  # cached + cache_write > input sanity check
+        _, luna_ok = amounts('gpt-5.6-luna', (2000000, 0, 1000000, 1000000, 3000000))
+        self.assertAlmostEqual(float(sum(luna_ok)), 0.20 + 0.25 + 1.20, places=6)
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            now = datetime.now(TZ)
+            day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            t_old = (day_start - timedelta(days=2) + timedelta(hours=10)).isoformat()
+            t_mid = (day_start - timedelta(days=1) + timedelta(hours=10)).isoformat()
+            t_today = (day_start + timedelta(seconds=120)).isoformat()
+            reset_a = int((now + timedelta(days=2)).timestamp())
+            reset_b = int((now + timedelta(days=4)).timestamp())
+            reset_c = int((now + timedelta(days=6)).timestamp())
+            def ev(ts, kind, payload):
+                return json.dumps(dict(type=kind, timestamp=ts, payload=payload)) + '\n'
+            def rl(plan, reset):
+                return dict(limit_id='codex', plan_type=plan, primary=dict(used_percent=20.0, window_minutes=10080, resets_at=reset))
+
+            shared_id = '00000000-0000-0000-0000-000000000201'
+            guard_b = '00000000-0000-0000-0000-000000000202'
+            guard_c = '00000000-0000-0000-0000-000000000203'
+            other_c_thread = '00000000-0000-0000-0000-000000000204'
+
+            # Main thread created by acct-A (pro), continued by acct-B (prolite), then acct-C (promax) today.
+            u1 = dict(input_tokens=1000, cached_input_tokens=0, output_tokens=100, total_tokens=1100)
+            u2 = dict(input_tokens=3000, cached_input_tokens=0, output_tokens=300, total_tokens=3300)
+            u2_last = dict(input_tokens=2000, cached_input_tokens=0, output_tokens=200, total_tokens=2200)
+            u3 = dict(input_tokens=4000, cached_input_tokens=1000, output_tokens=400, total_tokens=4400)
+            u3_last = dict(input_tokens=1000, cached_input_tokens=1000, output_tokens=100, total_tokens=1100)
+            (root / f'rollout-2026-12-26T00-00-00-{shared_id}.jsonl').write_text(
+                ev(t_old, 'session_meta', dict(id=shared_id, cwd='shared-proj', thread_source='user', model_provider='openai', creator_account_id='acct-A')) +
+                ev(t_old, 'event_msg', dict(type='task_started')) +
+                ev(t_old, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t_old, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u1, last_token_usage=u1), rate_limits=rl('pro', reset_a))) +
+                ev(t_mid, 'event_msg', dict(type='task_started')) +
+                ev(t_mid, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t_mid, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u2, last_token_usage=u2_last), rate_limits=rl('prolite', reset_b))) +
+                ev(t_today, 'event_msg', dict(type='task_started')) +
+                ev(t_today, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t_today, 'event_msg', dict(type='token_count', info=dict(total_token_usage=u3, last_token_usage=u3_last), rate_limits=rl('promax', reset_c))),
+                encoding='utf-8',
+            )
+            # Older guardian_review child created by acct-B (prolite)
+            ug_b = dict(input_tokens=500, cached_input_tokens=0, output_tokens=50, total_tokens=550)
+            (root / f'rollout-2026-12-30T00-00-00-{guard_b}.jsonl').write_text(
+                ev(t_mid, 'session_meta', dict(id=guard_b, cwd='shared-proj', thread_source='guardian_review', parent_thread_id=shared_id, model_provider='openai', creator_account_id='acct-B')) +
+                ev(t_mid, 'event_msg', dict(type='task_started')) +
+                ev(t_mid, 'turn_context', dict(model='codex-auto-review')) +
+                ev(t_mid, 'event_msg', dict(type='token_count', info=dict(total_token_usage=ug_b, last_token_usage=ug_b), rate_limits=rl('prolite', reset_b))),
+                encoding='utf-8',
+            )
+            # Current guardian_review child created by acct-C (promax)
+            ug_c = dict(input_tokens=600, cached_input_tokens=200, output_tokens=60, total_tokens=660)
+            (root / f'rollout-2026-12-30T14-00-00-{guard_c}.jsonl').write_text(
+                ev(t_mid, 'session_meta', dict(id=guard_c, cwd='shared-proj', thread_source='guardian_review', parent_thread_id=shared_id, model_provider='openai', creator_account_id='acct-C')) +
+                ev(t_mid, 'event_msg', dict(type='task_started')) +
+                ev(t_mid, 'turn_context', dict(model='codex-auto-review')) +
+                ev(t_mid, 'event_msg', dict(type='token_count', info=dict(total_token_usage=ug_c, last_token_usage=ug_c), rate_limits=rl('promax', reset_c))),
+                encoding='utf-8',
+            )
+            # Separate thread created by acct-A with NO acct-C activity must stay excluded.
+            uo = dict(input_tokens=900, cached_input_tokens=0, output_tokens=90, total_tokens=990)
+            (root / f'rollout-2026-12-30T00-00-01-{other_c_thread}.jsonl').write_text(
+                ev(t_old, 'session_meta', dict(id=other_c_thread, cwd='other-pro', thread_source='user', model_provider='openai', creator_account_id='acct-A')) +
+                ev(t_old, 'event_msg', dict(type='task_started')) +
+                ev(t_old, 'turn_context', dict(model='gpt-6.3-astra')) +
+                ev(t_old, 'event_msg', dict(type='token_count', info=dict(total_token_usage=uo, last_token_usage=uo), rate_limits=rl('pro', reset_a))),
+                encoding='utf-8',
+            )
+
+            meter = Meter(root)
+            snap_c = meter.snapshot(
+                account_only=True,
+                account_hash=sha256(b'acct-C').hexdigest(),
+                account_sig=('promax', ((10080, reset_c + 2),)),  # tolerate +-2s jitter
+            )
+            # Only acct-C's delta today (1100, NOT cumulative 4400) + acct-C's guardian helper (660) in week!
+            self.assertEqual([c['name'] for c in snap_c['chats']], ['shared-proj'])
+            self.assertEqual(snap_c['views']['today']['tokens'], 1100)
+            self.assertEqual(snap_c['views']['today']['unknown'], 0)
+            self.assertEqual(snap_c['views']['week']['tokens'], 1100 + 660)
+            self.assertEqual(snap_c['views']['week']['unknown'], 0)
+            self.assertEqual(snap_c['views']['chat']['tokens'], 1100 + 660)
+            self.assertEqual(snap_c['views']['turn']['tokens'], 1100)
+            self.assertEqual(sorted(snap_c['views']['week']['models'].keys()), ['codex-auto-review', 'gpt-6.3-astra'])
+
+            # Same thread also works when live account switched plan WITHOUT spawning a helper (acct-C absent from hashes).
+            (root / f'rollout-2026-12-30T14-00-00-{guard_c}.jsonl').unlink()
+            meter2 = Meter(root)
+            snap_no_helper = meter2.snapshot(
+                account_only=True,
+                account_hash=sha256(b'acct-C').hexdigest(),
+                account_sig=('promax', ((10080, reset_c),)),
+            )
+            self.assertEqual([c['name'] for c in snap_no_helper['chats']], ['shared-proj'])
+            self.assertEqual(snap_no_helper['views']['today']['tokens'], 1100)
+            self.assertEqual(snap_no_helper['views']['week']['tokens'], 1100)
+            self.assertEqual(snap_no_helper['views']['week']['unknown'], 0)
+
 
 if __name__=='__main__':
     unittest.main()

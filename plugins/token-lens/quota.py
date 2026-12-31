@@ -845,7 +845,7 @@ def fetch_account_limits(codex_exe=None, timeout=8.0):
                 if isinstance(msg, dict) and msg.get('id') == target_id:
                     return msg
 
-        send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'token-lens', 'version': '1.6.3'}}})
+        send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'token-lens', 'version': '1.6.4'}}})
         init_res = recv_id(1)
         if 'error' in init_res:
             raise OSError('initialize failed')
@@ -916,6 +916,19 @@ class AccountQuotaCache:
     def current_account_hash(self):
         with self._lock:
             return self._account_hash
+
+    @property
+    def current_account_sig(self):
+        with self._lock:
+            d = self._data
+            if not d or d.get('source') != 'live':
+                return None
+            wins = tuple(
+                (w['minutes'], w['resetsAt'])
+                for w in (d.get('windows') or ())
+                if isinstance(w.get('minutes'), int) and isinstance(w.get('resetsAt'), int)
+            )
+            return (d.get('planType'), wins)
 
     def with_fallback(self, quota, fallback):
         if quota.get('state') in ('ready', 'stale'):

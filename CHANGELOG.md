@@ -1,5 +1,11 @@
 # 更新记录
 
+## 1.6.4
+
+- 修复同一聊天内切换 ChatGPT 账号后「今天」显示 `0` 且主会话被误过滤的问题：Codex 的 `session_meta.creator_account_id` 仅在创建会话时写入且不会随切号更新，现结合会话家族（含子线程）账号哈希与每条 `token_count` 事件的 `rate_limits` 窗口签名 `(plan_type, window_minutes, resets_at)`（含 ±60 秒抖动容差）按调用归属过滤，先完成全线程累计 `calls()` 差值计算再按当前账号筛选，既恢复跨账号续聊的今日与历史用量，又避免串入其他账号记录；支持无子线程仅切换套餐时的兜底识别，并确保无自身 `creator_account_id` 的子线程/续接文件正确继承父会话归属。
+- 补全 `gpt-5.6-luna` 与 `codex-auto-review` 标准短上下文参考单价 `($0.20, $0.02, $0.25, $1.20) / 1M`（`codex-auto-review` 底层路由至 `gpt-5.6-luna`，ChatGPT 订阅通常不计入主额度），解决自动审核子线程导致整页显示「未计价」及「用量明细」USD 列全部显示 `—` 的问题。
+- 同步更新 `计价依据` 说明与版本号至 `1.6.4`（37 项单元测试）。
+
 ## 1.6.3
 
 - 确定本地计费最终口径为 CC Switch `model_pricing` 标准平价表（保留 `gpt-5.4-mini/nano/pro`、`gpt-5.5-pro`、`gpt-5.x-codex`、`codex-mini`、`gpt-6-*-healthcare` 与推理强度后缀归一化，不默认叠加 `>272K` 倍率），确保与本机实际账本在无倍率请求上精确一致（正式发布此前 `9622e71` 修复，取代误带 272K 倍率的 `v1.6.2` Release）。

@@ -36,6 +36,7 @@ RATES = {
     'gpt-6-sol': (2, .20, 2.5, 10),
     'gpt-6-luna': (.1, .01, .125, .5),
     'gpt-6-luna-healthcare': (.1, .01, .125, .5),
+    'gpt-5.6-luna': (.20, .02, .25, 1.20),
     'gpt-5.5': (5, .50, None, 30),
     'gpt-5.5-pro': (30, 0, None, 180),
     'gpt-5.4': (2.5, .25, None, 15),
@@ -51,6 +52,9 @@ RATES = {
     'gpt-5-codex': (1.25, .125, None, 10),
     'gpt-5-codex-mini': (1.25, .125, None, 10),
     'codex-mini': (.75, .025, None, 3),
+    # Codex Auto Review routes to gpt-5.6-luna (standard API equivalent rate;
+    # ChatGPT plans generally exclude auto-review checks from quota limits).
+    'codex-auto-review': (.20, .02, .25, 1.20),
 }
 KEYS = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens', 'total_tokens')
 ZERO = (0,) * len(KEYS)
@@ -98,10 +102,61 @@ def metadata(line):
     return parse_event(line)[0]
 
 
+def _rate_sig(rl):
+    if not isinstance(rl, dict) or rl.get('limit_id') not in (None, 'codex'):
+        return None
+    plan_raw = rl.get('plan_type') if 'plan_type' in rl else rl.get('planType')
+    plan = str(plan_raw).strip().lower() if isinstance(plan_raw, str) and plan_raw.strip() else None
+    wins = []
+    for slot in ('primary', 'secondary'):
+        w = rl.get(slot)
+        if not isinstance(w, dict):
+            continue
+        mins = w.get('window_minutes') if 'window_minutes' in w else w.get('windowDurationMins')
+        resets = w.get('resets_at') if 'resets_at' in w else w.get('resetsAt')
+        if (isinstance(mins, (int, float)) and not isinstance(mins, bool) and mins > 0
+                and isinstance(resets, (int, float)) and not isinstance(resets, bool) and resets > 0):
+            wins.append((int(mins), int(resets)))
+    if not plan and not wins:
+        return None
+    return plan, tuple(wins)
+
+
+def _sig_matches(ev_sig, live_sig, stamp):
+    if not ev_sig or not live_sig:
+        return None
+    ev_plan, ev_wins = ev_sig
+    live_plan, live_wins = live_sig
+    if ev_plan and live_plan and ev_plan != live_plan:
+        return False
+    if ev_wins and live_wins:
+        ev_map = dict(ev_wins)
+        live_map = dict(live_wins)
+        matched = False
+        conflict = False
+        for mins, live_reset in live_map.items():
+            if mins not in ev_map:
+                continue
+            ev_reset = ev_map[mins]
+            if abs(ev_reset - live_reset) <= 60:
+                matched = True
+            elif stamp is not None and stamp.timestamp() >= live_reset - mins * 60:
+                conflict = True
+        if matched:
+            return True
+        if conflict:
+            return False
+        return None
+    return True if (ev_plan and live_plan and ev_plan == live_plan) else None
+
+
 class Rollout:
     def __init__(self):
         self.size = self.offset = self.mtime = -1
         self.records = []
+        self.event_sigs = {}
+        self.plan_types = set()
+        self.sig_samples = []
         self.project = ''
         self.hidden = False
         self.parent = None
@@ -114,12 +169,20 @@ class Rollout:
             row, rate, meta_info = parse_event(line)
         except (KeyError, ValueError, TypeError, AttributeError, RecursionError, OverflowError):
             return
+        sig = _rate_sig(rate[1]) if rate is not None else None
+        if sig is not None:
+            if sig[0]:
+                self.plan_types.add(sig[0])
+            if len(self.sig_samples) < 512:
+                self.sig_samples.append((rate[0], sig))
         if row and row[0] == 'meta':
             _, self.hidden, self.project, self.parent = row
             if meta_info is not None:
                 self.provider, self.account_hash = meta_info
         elif row:
             self.records.append(row)
+            if row[0] == 'count' and sig is not None:
+                self.event_sigs[(row[1], row[2][0])] = sig
         if rate is not None:
             stamp, rl = rate
             is_codex = rl.get('limit_id') in (None, 'codex')
@@ -160,7 +223,7 @@ class Rollout:
         self.size, self.mtime = stat.st_size, stat.st_mtime_ns
 
 
-def calls(events):
+def _calls_with_meta(events):
     high = ZERO
     model = 'unknown'
     turn = 0
@@ -184,9 +247,14 @@ def calls(events):
             high = total
             # Do not charge a missing earlier segment at a later turn's rate.
             if 0 < last[-1] < delta[-1]:
-                yield None, -1, '历史未分段', tuple(max(0, a-b) for a,b in zip(delta, last))
+                yield (None, -1, '历史未分段', tuple(max(0, a-b) for a,b in zip(delta, last))), (stamp, total)
                 delta = last
-            yield stamp, turn, model, delta
+            yield (stamp, turn, model, delta), (stamp, total)
+
+
+def calls(events):
+    for row, _ in _calls_with_meta(events):
+        yield row
 
 
 def normalize_model(model):
@@ -279,7 +347,7 @@ class Meter:
         self.root = root.resolve()
         self.files = {}
 
-    def snapshot(self, selected='', account_only=False, account_hash=None, api_only=False):
+    def snapshot(self, selected='', account_only=False, account_hash=None, account_sig=None, api_only=False):
         if account_only and api_only:
             raise ValueError('Cannot filter both account and api')
         now = datetime.now(TZ)
@@ -288,6 +356,8 @@ class Meter:
         cutoff_ts = datetime.combine(cutoff_day, datetime.min.time(), TZ).timestamp()
         candidates, skipped = walk_rollouts(self.root, cutoff_ts - 86400)
         groups, names, seen, parents, helpers = defaultdict(list), {}, set(), {}, set()
+        ev_sigs, ev_hashes = defaultdict(dict), defaultdict(dict)
+        thread_hashes, thread_plans, thread_sig_hit = defaultdict(set), defaultdict(set), defaultdict(bool)
         rate_codex = None
         rate_any = None
         loaded = []
@@ -307,6 +377,15 @@ class Meter:
             loaded.append((key, part))
             if part.hidden and isinstance(part.parent, str):
                 parent_map[key] = sha256(part.parent.encode()).hexdigest()[:16]
+            if part.account_hash:
+                thread_hashes[key].add(part.account_hash)
+            if part.plan_types:
+                thread_plans[key].update(part.plan_types)
+            if account_sig and not thread_sig_hit[key]:
+                for s_ts, s_sig in part.sig_samples:
+                    if _sig_matches(s_sig, account_sig, s_ts) is True:
+                        thread_sig_hit[key] = True
+                        break
             prev = thread_meta.get(key)
             if prev is None:
                 thread_meta[key] = [part.provider, part.rate_limit is not None, part.account_hash]
@@ -318,6 +397,16 @@ class Meter:
                 if prev[2] is None and part.account_hash is not None:
                     prev[2] = part.account_hash
         self.files = {path: obj for path, obj in self.files.items() if path in seen}
+
+        def root_of(key):
+            cur, visited = key, set()
+            while cur in parent_map and cur not in visited:
+                visited.add(cur)
+                nxt = parent_map[cur]
+                if nxt not in thread_meta:
+                    break
+                cur = nxt
+            return cur
 
         def resolve_meta(key):
             prov, has_rl, ah = thread_meta.get(key, (None, False, None))
@@ -336,7 +425,14 @@ class Meter:
                 cur = nxt
             return prov, has_rl, ah
 
+        family_hashes = {k: set(v) for k, v in thread_hashes.items()}
+        for key in list(parent_map):
+            if thread_hashes.get(key):
+                root = root_of(key)
+                family_hashes.setdefault(root, set()).update(thread_hashes[key])
+
         resolved = {key: resolve_meta(key) for key in thread_meta}
+        event_filter_keys = {}
         for key, part in loaded:
             if account_only or api_only:
                 prov, has_rl, ah = resolved[key]
@@ -344,8 +440,17 @@ class Meter:
                 if account_only:
                     if not is_acct:
                         continue
-                    if account_hash and ah and ah != account_hash:
-                        continue
+                    if account_hash and ah:
+                        own_hashes = thread_hashes.get(key, set())
+                        fam_hashes = family_hashes.get(key, set()) if not part.hidden else (own_hashes or {ah})
+                        plans = thread_plans.get(key, set())
+                        has_live_plan_switch = (len(plans) > 1 and thread_sig_hit.get(key, False))
+                        if account_hash not in fam_hashes and not has_live_plan_switch:
+                            continue
+                        is_multi = (len(fam_hashes) > 1 or len(plans) > 1 or ah != account_hash)
+                        event_filter_keys[key] = is_multi or event_filter_keys.get(key, False)
+                    elif account_hash and ah is None and account_sig:
+                        event_filter_keys[key] = True
                 elif api_only and is_acct:
                     continue
             if part.rate_limit is not None:
@@ -357,13 +462,42 @@ class Meter:
                     elif rate_any is None or stamp >= rate_any[0]:
                         rate_any = (stamp, rl)
             groups[key].extend(part.records)
+            if part.event_sigs:
+                ev_sigs[key].update(part.event_sigs)
+            eff_ah = part.account_hash if part.account_hash is not None else (resolved[key][2] if (account_only or api_only) else None)
+            for kind, s_ts, val in part.records:
+                if kind == 'count' and eff_ah is not None:
+                    ev_hashes[key].setdefault((s_ts, val[0]), eff_ah)
             names[key] = part.project or names.get(key) or '本地聊天'
             if part.hidden:
                 helpers.add(key)
                 if isinstance(part.parent, str):
                     parents[key] = sha256(part.parent.encode()).hexdigest()[:16]
         latest_rate = rate_codex or rate_any
-        by_chat = {key: list(calls(rows)) for key, rows in groups.items()}
+        by_chat = {}
+        for key, raw_events in groups.items():
+            pairs = list(_calls_with_meta(raw_events))
+            if account_only and account_hash and key in event_filter_keys:
+                multi = event_filter_keys[key]
+                kept = []
+                sigs = ev_sigs.get(key, {})
+                hashes = ev_hashes.get(key, {})
+                for row, ev_key in pairs:
+                    sig = sigs.get(ev_key)
+                    match = _sig_matches(sig, account_sig, ev_key[0]) if account_sig else None
+                    if match is True:
+                        kept.append(row)
+                    elif match is False:
+                        continue
+                    elif multi:
+                        f_ah = hashes.get(ev_key)
+                        if f_ah == account_hash:
+                            kept.append(row)
+                    else:
+                        kept.append(row)
+                by_chat[key] = kept
+            else:
+                by_chat[key] = [row for row, _ in pairs]
         active = {}
         for k, items in by_chat.items():
             if k in helpers:
@@ -375,7 +509,9 @@ class Meter:
         options = [dict(id=k, name=names[k], seen=active[k].strftime('%m/%d %H:%M')) for k in recent]
         chosen = selected if selected in recent else next(iter(recent), '')
         own = by_chat.get(chosen, [])
-        starts = [s for kind, s, _ in groups.get(chosen, []) if kind == 'turn' and s.date() <= today]
+        own_stamps = [r[0] for r in own if r[0] and cutoff_day <= r[0].date() <= today]
+        max_own = max(own_stamps) if own_stamps else None
+        starts = [s for kind, s, _ in groups.get(chosen, []) if kind == 'turn' and s.date() <= today and (max_own is None or s <= max_own)]
         start = max(starts) if starts else None
         rows = [r for r in own if r[0] and cutoff_day <= r[0].date() <= today]
         for key in helpers:

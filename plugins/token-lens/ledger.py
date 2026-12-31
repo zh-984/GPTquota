@@ -11,7 +11,7 @@ from meter import TZ, WINDOW_DAYS, Meter
 from quota import AccountQuotaCache, QuotaCache, current_target, is_chatgpt_auth, local_target
 from updater import Updater
 
-VERSION = '1.6.3'
+VERSION = '1.6.4'
 
 DB = Path.home() / '.cc-switch' / 'cc-switch.db'
 FIELDS = ('input_cost_usd', 'cache_read_cost_usd', 'cache_creation_cost_usd', 'output_cost_usd')
@@ -126,7 +126,8 @@ class Dashboard:
         if resolved == 'account':
             quota = self.account_cache.get(online=self.online, fallback=None, force=force)
             acct_hash = self.account_cache.current_account_hash
-            result = self.meter.snapshot(selected, account_only=True, account_hash=acct_hash)
+            acct_sig = self.account_cache.current_account_sig
+            result = self.meter.snapshot(selected, account_only=True, account_hash=acct_hash, account_sig=acct_sig)
             rate_limit = result.pop('rateLimit', None)
             result['billingSource'] = 'account'
             result['quotaKind'] = 'account'
